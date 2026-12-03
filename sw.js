@@ -80,6 +80,7 @@ self.addEventListener('fetch', (event) => {
 
   // ปล่อยคำขอ Firebase Auth / Firestore / Google APIs ไปที่ Network ปกติ
   if (
+    !event.request.url.startsWith('http') ||
     url.hostname.includes('firebaseio.com') ||
     url.hostname.includes('googleapis.com') ||
     url.hostname.includes('identitytoolkit')
