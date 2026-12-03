@@ -57,12 +57,41 @@ export function initScannerController(options = {}) {
     }
   };
 
-  window.stopScanner = function () {
-    if (html5QrCode && html5QrCode.isScanning) {
-      html5QrCode.stop().then(() => html5QrCode.clear()).catch(() => {});
+  window.stopScanner = async function () {
+    if (html5QrCode) {
+      try {
+        if (html5QrCode.isScanning) {
+          await html5QrCode.stop();
+        }
+        await html5QrCode.clear();
+      } catch (err) {
+        console.warn('[Scanner] Stop/clear error ignored:', err);
+      }
     }
+
+    // Force stop any active media stream tracks in video element (iOS Safari & Android Chrome cleanup)
+    const qrContainer = document.getElementById("qr-reader");
+    if (qrContainer) {
+      const videos = qrContainer.querySelectorAll("video");
+      videos.forEach(v => {
+        if (v.srcObject && typeof v.srcObject.getTracks === 'function') {
+          v.srcObject.getTracks().forEach(track => {
+            try { track.stop(); } catch (e) {}
+          });
+          v.srcObject = null;
+        }
+      });
+    }
+
     if (typeof onStop === 'function') onStop();
   };
+
+  // Lifecycle Cleanup: ปิดกล้องทันทีหากผู้ใช้สลับแอป หรือปิดหน้าจอเบราว์เซอร์
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && typeof window.stopScanner === 'function') {
+      window.stopScanner();
+    }
+  });
 
   window.toggleInspectionGuide = function () {
     const content = document.getElementById('inspection-guide-content');

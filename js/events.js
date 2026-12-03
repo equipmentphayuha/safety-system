@@ -36,6 +36,9 @@ export function initGlobalEvents() {
 function handleAction(action, param, elem, event) {
   switch (action) {
     // Auth & Navigation
+    case 'open-login-screen':
+      if (typeof window.showLoginScreen === 'function') window.showLoginScreen();
+      break;
     case 'login-screen-submit':
       if (typeof window.loginScreenSubmit === 'function') window.loginScreenSubmit();
       break;

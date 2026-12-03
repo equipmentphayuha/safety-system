@@ -198,8 +198,8 @@ window.renderRegisterExistingMarkers = function () {
   if (!buildingSelect) return;
   const buildingId = buildingSelect.value;
 
-  // กรองอุปกรณ์เดิมที่อยู่ในอาคารนี้และมี floorCoord
-  const existingAssets = ((_appContext.getAssetsList()) || []).filter(a => a.buildingId === buildingId && a.floorCoord && Array.isArray(a.floorCoord));
+  // กรองอุปกรณ์เดิมที่อยู่ในอาคารนี้และมี floorCoord (ไม่รวมรายการที่ถูกยกเลิกใช้งาน/Soft Delete)
+  const existingAssets = ((_appContext.getAssetsList()) || []).filter(a => a.isDeleted !== true && a.status !== 'DECOMMISSIONED' && a.buildingId === buildingId && a.floorCoord && Array.isArray(a.floorCoord));
 
   // อัปเดตข้อความสถิติอุปกรณ์เดิม
   const countBadge = document.getElementById('reg-existing-count-badge');

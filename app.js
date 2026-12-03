@@ -8,14 +8,83 @@ import {
   query, orderBy, onSnapshot, serverTimestamp, ref, uploadBytes, getDownloadURL,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut
 } from './firebase-config.js';
-import { floorConfigs, getCleanName, cleanAssetType, getAssetDirectUrl, extractAssetIdFromScan } from './js/constants.js';
+import { floorConfigs, getCleanName, cleanAssetType, getAssetDirectUrl, extractAssetIdFromScan, BUILDING_OPTIONS, DATA_SCHEMA_VERSION, isAssetActive, normalizeAssetRecord, migrateBackupPayload } from './js/constants.js';
 import { reportBuildingMetadata } from './js/report-constants.js';
-import { getSession, setSession, clearSession, updateSessionActivity, initActivityTracker } from './js/auth.js';
+import { getSession, setSession, clearSession, updateSessionActivity, initActivityTracker, getVerifiedRole } from './js/auth.js';
 import { initGlobalEvents } from './js/events.js';
 import { initScannerController } from './js/scanner-controller.js';
 import { initRegisterController } from './js/register-controller.js';
 import { renderDynamicChecklist, collectDynamicChecklistResults } from './js/checklist-config.js';
 import { initOfflineSync, enqueueOfflineInspection, updateNetworkStatusUI } from './js/offline-sync.js';
+import {
+  initMapController,
+  initMap,
+  selectBuildingFloor,
+  updateBuildingButtonStates,
+  changeMapLevel,
+  renderMapPins,
+  showMapToast,
+  startRelocatePin,
+  cancelRelocatePin,
+  startAddAssetOnDashboard,
+  cancelAddAssetOnDashboard,
+  openQuickAddModal,
+  closeQuickAddModal,
+  getNextAssetId,
+  autoSuggestQuickAddId,
+  autoSuggestRegisterId,
+  submitQuickAddAsset
+} from './js/map-controller.js';
+import {
+  initQrController,
+  showQRModal,
+  closeQRModal,
+  downloadQR,
+  printQRModal,
+  printAllQR
+} from './js/qr-controller.js';
+import {
+  initRepairController,
+  markAssetRepairing,
+  openRepairCompleteModal,
+  closeRepairCompleteModal,
+  submitAssetRepaired
+} from './js/repair-controller.js';
+import {
+  initAssetController,
+  openEditAssetModal,
+  closeEditAssetModal,
+  submitEditAsset,
+  openEditInspectionNoteModal,
+  closeEditInspectionNoteModal,
+  submitEditInspectionNote,
+  adminDeleteAsset,
+  adminRestoreAsset,
+  adminHardDeleteAsset,
+  adminDeleteAllAssets
+} from './js/asset-controller.js';
+import { initModalManager, showAppModal, closeAppModal } from './js/modal-manager.js';
+import {
+  DEFAULT_SYSTEM_USERS,
+  sanitizeEmailToDocId,
+  initUserController,
+  loadUsersFromFirestore,
+  getStoredUsers,
+  saveStoredUsers,
+  openAuthModal,
+  closeAuthModal,
+  toggleAuthMode,
+  loginWithEmail,
+  registerUser,
+  adminCreateTechnician,
+  adminVerifyUser,
+  adminResetPassword,
+  adminDeleteUser,
+  adminEditUserDept,
+  closeAdminEditUserModal,
+  submitAdminEditUser,
+  renderAdminUserList
+} from './js/user-controller.js';
 
 // ลงทะเบียน Service Worker รองรับการทำงาน Offline PWA
 if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
@@ -111,84 +180,15 @@ try {
   }
 } catch (e) { }
 
-let currentOfficer = getCleanName(storageService.get('pyh_officer')) || "นายสุวิทย์ พวงสมบัติ";
-let currentUserRole = storageService.get('pyh_role') || "inspector";
+const _initialSession = getSession();
+let currentOfficer = _initialSession ? getCleanName(_initialSession.officer) : '';
+let currentUserRole = _initialSession ? (_initialSession.role || 'guest') : 'guest';
 let assetsList = [];
 let inspectionLogs = [];
 
-// ===================================================
-// CUSTOM APP MODAL & ALERT REPLACEMENT
-// ===================================================
-let _modalResolveCallback = null;
-
-export function showAppModal(title, message, type = 'info') {
-  return new Promise((resolve) => {
-    _modalResolveCallback = resolve;
-    const overlay = document.getElementById('custom-app-modal');
-    const titleEl = document.getElementById('app-modal-title');
-    const msgEl = document.getElementById('app-modal-msg');
-    const iconEl = document.getElementById('app-modal-icon');
-
-    if (!overlay || !titleEl || !msgEl || !iconEl) {
-      window._nativeAlert(`${title}\n\n${message}`);
-      resolve();
-      return;
-    }
-
-    titleEl.textContent = title;
-    msgEl.textContent = message;
-
-    // ไอคอนตามประเภท
-    iconEl.className = `app-modal-icon ${type}`;
-    if (type === 'success') iconEl.innerHTML = '✓';
-    else if (type === 'error') iconEl.innerHTML = '✕';
-    else if (type === 'warning') iconEl.innerHTML = '⚠️';
-    else iconEl.innerHTML = 'ℹ️';
-
-    overlay.classList.add('active');
-  });
-}
-
-window.showAppModal = showAppModal;
-
-window.closeAppModal = function () {
-  const overlay = document.getElementById('custom-app-modal');
-  if (overlay) overlay.classList.remove('active');
-  if (typeof _modalResolveCallback === 'function') {
-    const cb = _modalResolveCallback;
-    _modalResolveCallback = null;
-    cb();
-  }
-};
-
-// ดักจับการคลิกพื้นที่พื้นหลัง modal เพื่อปิด
-document.addEventListener('click', (e) => {
-  const overlay = document.getElementById('custom-app-modal');
-  if (overlay && e.target === overlay) {
-    window.closeAppModal();
-  }
-});
-
-// บันทึก alert ดั้งเดิม และ Override window.alert ให้แสดง Custom Modal อัตโนมัติ
-window._nativeAlert = window.alert;
-window.alert = function (message) {
-  let title = "แจ้งเตือนจากระบบ";
-  let type = "info";
-  const str = String(message || '');
-
-  if (str.includes("สำเร็จ") || str.includes("เรียบร้อย") || str.includes("✅") || str.includes("🎉")) {
-    title = "ดำเนินการสำเร็จ";
-    type = "success";
-  } else if (str.includes("ผิดพลาด") || str.includes("ไม่สำเร็จ") || str.includes("ล้มเหลว") || str.includes("❌") || str.includes("ไม่ถูกต้อง")) {
-    title = "เกิดข้อผิดพลาด";
-    type = "error";
-  } else if (str.includes("คำเตือน") || str.includes("⚠️") || str.includes("กรุณา") || str.includes("🔒") || str.includes("⏰")) {
-    title = "ข้อความแจ้งเตือน";
-    type = "warning";
-  }
-
-  return showAppModal(title, str, type);
-};
+// Modal Manager ถูกแยกไปที่ ./js/modal-manager.js แล้ว
+initModalManager();
+export { showAppModal };
 
 // ฟังก์ชันช่วยจัดการ Inline Form Validation
 export function validateForm(formElement) {
@@ -256,9 +256,11 @@ Object.defineProperty(window, 'currentOfficer', {
   configurable: true
 });
 Object.defineProperty(window, 'currentUserRole', {
-  get: () => currentUserRole,
-  set: (val) => { currentUserRole = val; },
-  configurable: true
+  get: () => getVerifiedRole(),
+  set: () => {
+    console.warn('🔒 [Security] ไม่อนุญาตให้แก้ไขระดับสิทธิ์ผ่าน Console โดยตรง (Role is protected by Session Guard)');
+  },
+  configurable: false
 });
 Object.defineProperty(window, 'inspectionLogs', {
   get: () => inspectionLogs,
@@ -291,14 +293,14 @@ export function renderHistoryTable() {
     const tr = document.createElement('tr');
     const logId = log.id || '';
     tr.innerHTML = `
-      <td style="text-align:center; color:#94a3b8; font-size:0.8rem; width:40px;">${index + 1}</td>
-      <td style="font-size:0.82rem;">${log.timestampStr || log.timestampISO || '-'}</td>
-      <td><b>${log.assetId}</b></td>
-      <td style="font-size:0.82rem;">${log.inspector || '-'}</td>
-      <td><span class="badge ${isPass ? 'badge-ready' : 'badge-issue'}">${isPass ? '✅ ปกติ' : '⚠️ ชำรุด'}</span></td>
-      <td>${log.photoURL ? `<a href="${log.photoURL}" target="_blank"><img class="img-thumb" src="${log.photoURL}" alt="ภาพหลักฐาน"></a>` : '-'}</td>
-      <td style="font-size:0.82rem;">${log.notes || '-'}</td>
-      <td style="text-align:center;">
+      <td data-label="#" style="text-align:center; color:#94a3b8; font-size:0.8rem; width:40px;">${index + 1}</td>
+      <td data-label="วัน-เวลา" style="font-size:0.82rem;">${log.timestampStr || log.timestampISO || '-'}</td>
+      <td data-label="รหัสอุปกรณ์"><b>${log.assetId}</b></td>
+      <td data-label="ผู้ตรวจเช็ก" style="font-size:0.82rem;">${log.inspector || '-'}</td>
+      <td data-label="สถานะ"><span class="badge ${isPass ? 'badge-ready' : 'badge-issue'}">${isPass ? '✅ ปกติ' : '⚠️ ชำรุด'}</span></td>
+      <td data-label="หลักฐาน">${log.photoURL ? `<a href="${log.photoURL}" target="_blank"><img class="img-thumb" src="${log.photoURL}" alt="ภาพหลักฐาน"></a>` : '-'}</td>
+      <td data-label="หมายเหตุ" style="font-size:0.82rem;">${log.notes || '-'}</td>
+      <td data-label="จัดการ" style="text-align:center;">
         <button type="button" class="btn-sm" style="background:#f0fdfa; color:#0f766e; border:1px solid #99f6e4; border-radius:6px; padding:4px 8px; font-size:0.78rem; cursor:pointer; font-weight:600; display:inline-flex; align-items:center; gap:2px;" onclick="openEditInspectionNoteModal('${logId}')" title="แก้ไขหมายเหตุ">
           ✏️ แก้ไข
         </button>
@@ -310,6 +312,7 @@ export function renderHistoryTable() {
 
 // ==========================================
 let map = null;
+window.map = map;
 let currentTileLayer = null;
 let currentOverlayLayer = null;
 let markers = [];
@@ -332,17 +335,23 @@ initActivityTracker(() => {
   showLoginScreen();
 });
 
-function showLoginScreen() {
+export function showLoginScreen() {
   const screen = document.getElementById('login-screen');
-  if (screen) screen.style.display = 'flex';
+  if (screen) {
+    screen.classList.remove('hidden');
+    screen.style.opacity = '1';
+  }
 }
+window.showLoginScreen = showLoginScreen;
 
 function hideLoginScreen() {
   const screen = document.getElementById('login-screen');
   if (screen) {
     screen.style.opacity = '0';
-    screen.style.transition = 'opacity 0.4s ease';
-    setTimeout(() => screen.style.display = 'none', 400);
+    setTimeout(() => {
+      screen.classList.add('hidden');
+      screen.style.opacity = '';
+    }, 300);
   }
 }
 
@@ -433,8 +442,42 @@ window.loginScreenSubmit = async function () {
   if (btn) { btn.textContent = '🔑 เข้าสู่ระบบ'; btn.disabled = false; }
 };
 
+// Render building dropdown options dynamically from constants.js (Single Source of Truth)
+export function renderBuildingDropdowns() {
+  const mapSelect = document.getElementById('map-mode-select');
+  if (mapSelect) {
+    mapSelect.innerHTML = '<option value="campus">🌐 ภาพรวมโรงพยาบาลพยุหะคีรี (GPS Campus View)</option>';
+    BUILDING_OPTIONS.forEach(opt => {
+      const optionEl = document.createElement('option');
+      optionEl.value = opt.value;
+      optionEl.textContent = `${opt.emoji} ${opt.label}`;
+      if (opt.defaultSelected) optionEl.selected = true;
+      mapSelect.appendChild(optionEl);
+    });
+  }
+
+  ['reg-building-select', 'edit-asset-building'].forEach(selectId => {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    const currentVal = sel.value;
+    sel.innerHTML = '';
+    BUILDING_OPTIONS.forEach(opt => {
+      const optionEl = document.createElement('option');
+      optionEl.value = opt.value;
+      optionEl.textContent = opt.label;
+      sel.appendChild(optionEl);
+    });
+    if (currentVal && Array.from(sel.options).some(o => o.value === currentVal)) {
+      sel.value = currentVal;
+    }
+  });
+}
+window.renderBuildingDropdowns = renderBuildingDropdowns;
+
 // กด Enter ใน input ก็ submit ได้
 document.addEventListener('DOMContentLoaded', () => {
+  renderBuildingDropdowns();
+  if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
   ['ls-email', 'ls-pwd'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') window.loginScreenSubmit(); });
@@ -516,9 +559,8 @@ export function requireLogin(actionName = 'ดำเนินการนี้'
     errBox.style.display = 'block';
   }
   if (screen) {
-    screen.style.display = 'flex';
+    screen.classList.remove('hidden');
     screen.style.opacity = '1';
-    screen.style.transition = 'none';
   }
   return false;
 }
@@ -528,13 +570,28 @@ window.requireLogin = requireLogin;
 // 1. การสลับแท็บเมนู
 // ==========================================
 window.switchTab = function (tabId) {
-  // Block Guest from switching to tabs other than Dashboard and History
-  if ((currentUserRole === 'guest' || !currentUserRole) && !['dashboard','history'].includes(tabId)) {
+  const effectiveRole = getVerifiedRole();
+  currentUserRole = effectiveRole;
+
+  // Block Guest from switching to restricted tabs
+  if ((effectiveRole === 'guest' || !effectiveRole) && !['dashboard', 'history'].includes(tabId)) {
+    tabId = 'dashboard';
+  }
+  // Block non-admin from switching to admin or backup tabs via Console
+  if (['admin', 'backup'].includes(tabId) && effectiveRole !== 'admin') {
+    console.warn('🔒 [RBAC] ปฏิเสธการเปิดแท็บผู้ดูแลระบบสำหรับสิทธิ์:', effectiveRole);
+    tabId = 'dashboard';
+  }
+  // Block executive from scanner / register tabs
+  if (effectiveRole === 'executive' && ['scanner', 'register'].includes(tabId)) {
     tabId = 'dashboard';
   }
 
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.mobile-nav-item').forEach(el => {
+    el.classList.toggle('active', el.getAttribute('data-tab') === tabId);
+  });
 
   const targetTab = document.getElementById(`tab-${tabId}`);
   if (targetTab) targetTab.classList.add('active');
@@ -547,9 +604,9 @@ window.switchTab = function (tabId) {
     if (map) setTimeout(() => map.invalidateSize(), 200);
   }
   if (tabId === 'scanner') {
-    startScanner();
+    if (typeof window.startScanner === 'function') window.startScanner();
   } else {
-    stopScanner();
+    if (typeof window.stopScanner === 'function') window.stopScanner();
   }
   if (tabId === 'register') {
     setTimeout(() => {
@@ -580,12 +637,9 @@ window.switchTab = function (tabId) {
 function deduplicateAssets(list) {
   if (!Array.isArray(list)) return [];
   const map = new Map();
-  for (const item of list) {
+  for (const rawItem of list) {
+    const item = normalizeAssetRecord(rawItem);
     if (!item || !item.assetId) continue;
-    // ปรับประเภทอุปกรณ์ให้เป็นชื่อมาตรฐานทางการ
-    if (item.type) {
-      item.type = cleanAssetType(item.type);
-    }
     const key = item.assetId.trim().toUpperCase();
     if (!map.has(key)) {
       map.set(key, item);
@@ -768,11 +822,12 @@ function checkUrlScanParam() {
 
 // อัปเดตข้อมูลสรุป Dashboard & KPIs
 export function updateDashboardUI() {
-  const total = assetsList.length;
-  const ready = assetsList.filter(a => a.status === 'READY').length;
-  const repairing = assetsList.filter(a => a.status === 'REPAIRING').length;
-  const issue = assetsList.filter(a => a.status === 'ISSUE').length;
-  const checkedThisMonth = assetsList.filter(a => a.lastChecked).length;
+  const activeAssets = assetsList.filter(isAssetActive);
+  const total = activeAssets.length;
+  const ready = activeAssets.filter(a => a.status === 'READY').length;
+  const repairing = activeAssets.filter(a => a.status === 'REPAIRING').length;
+  const issue = activeAssets.filter(a => a.status === 'ISSUE').length;
+  const checkedThisMonth = activeAssets.filter(a => a.lastChecked).length;
   const coverageRate = total > 0 ? Math.round((checkedThisMonth / total) * 100) : 0;
 
   const totalEl = document.getElementById('total-count');
@@ -786,703 +841,65 @@ export function updateDashboardUI() {
   if (repairEl) repairEl.innerText = repairing;
   if (issueEl) issueEl.innerText = issue;
   if (rateEl) rateEl.innerText = `${coverageRate}%`;
+
+  const totalSub = document.getElementById('total-subtext');
+  const readySub = document.getElementById('ready-subtext');
+  const repairSub = document.getElementById('repair-subtext');
+  const issueSub = document.getElementById('issue-subtext');
+  const rateSub = document.getElementById('coverage-subtext');
+
+  if (totalSub) totalSub.innerText = `${total} จุดทั่ว รพ.`;
+  if (readySub) {
+    const readyPct = total > 0 ? Math.round((ready / total) * 100) : 0;
+    readySub.innerText = `คิดเป็น ${readyPct}% ของทั้งหมด`;
+  }
+  if (repairSub) {
+    repairSub.innerText = repairing > 0 ? `⚡ อยู่ระหว่างดำเนินการ ${repairing} จุด` : 'ไม่มีอุปกรณ์ค้างซ่อม';
+  }
+  if (issueSub) {
+    issueSub.innerText = issue > 0 ? `⚠️ ต้องรีบแก้ไข ${issue} จุด` : '✨ ไม่มีจุดชำรุด';
+  }
+  if (rateSub) {
+    rateSub.innerText = `ตรวจแล้ว ${checkedThisMonth}/${total} จุด`;
+  }
 }
 
 // ==========================================
 // 3. แผนที่ Leaflet (Campus + 6 Floor Plans)
 // ==========================================
-function initMap() {
-  const mapElem = document.getElementById('floor-map');
-  if (!mapElem) return;
-  if (map) return; // ป้องกัน initialize ซ้ำ
 
-  // สร้าง Map Instance เริ่มต้น (ตั้งค่า Zoom ให้คมชัดและนุ่มนวล)
-  map = L.map('floor-map', {
-    crs: L.CRS.Simple,
-    minZoom: -1,
-    maxZoom: 2,
-    zoomSnap: 0.25,
-    zoomDelta: 0.5,
-    wheelPxPerZoomLevel: 120
-  });
-
-  changeMapLevel();
-}
-
-window.selectBuildingFloor = function (buildingId) {
-  const select = document.getElementById('map-mode-select');
-  if (select) {
-    select.value = buildingId;
-    window.changeMapLevel();
-  }
-};
-
-function updateBuildingButtonStates(activeMode) {
-  const buttons = document.querySelectorAll('.bldg-nav-btn');
-  buttons.forEach(btn => {
-    const isCampus = btn.getAttribute('onclick')?.includes(`'campus'`);
-    const isActive = btn.getAttribute('onclick')?.includes(`'${activeMode}'`);
-    if (isActive) {
-      btn.style.background = '#0284c7';
-      btn.style.color = '#ffffff';
-      btn.style.borderColor = '#0284c7';
-      btn.style.boxShadow = '0 2px 5px rgba(2,132,199,0.35)';
-    } else {
-      btn.style.background = '#ffffff';
-      btn.style.color = '#0f766e';
-      btn.style.borderColor = '#cbd5e1';
-      btn.style.boxShadow = 'none';
-    }
-  });
-}
-
-window.changeMapLevel = function () {
-  const selectedMode = document.getElementById('map-mode-select').value;
-  currentMapMode = selectedMode;
-  updateBuildingButtonStates(selectedMode);
-
-  const targetCRS = (selectedMode === 'campus') ? L.CRS.EPSG3857 : L.CRS.Simple;
-
-  // Leaflet ไม่รองรับการเปลี่ยน map.options.crs ในอินสแตนซ์เดิมแบบไดนามิก (จะทำให้พิกัดและการแปลง Projection พัง/กลายเป็นสีว่างเปล่า)
-  // หากมีการสลับระหว่าง Campus (พิกัดดาวเทียมจริง EPSG3857) กับ ผังอาคาร (พิกัดพิกเซลราบ Simple) จำเป็นต้อง re-create map instance ใหม่
-  if (map && map.options.crs !== targetCRS) {
-    if (currentTileLayer && map.hasLayer(currentTileLayer)) map.removeLayer(currentTileLayer);
-    if (currentOverlayLayer && map.hasLayer(currentOverlayLayer)) map.removeLayer(currentOverlayLayer);
-    markers.forEach(m => { if (map.hasLayer(m)) map.removeLayer(m); });
-    markers = [];
-    map.remove();
-    map = null;
-  }
-
-  if (!map) {
-    const isCampus = (selectedMode === 'campus');
-    map = L.map('floor-map', {
-      crs: targetCRS,
-      minZoom: isCampus ? 16 : -1,
-      maxZoom: isCampus ? 20 : 4,
-      zoomSnap: isCampus ? 1 : 0.25,
-      zoomDelta: isCampus ? 1 : 0.5,
-      wheelPxPerZoomLevel: 120
-    });
-  } else {
-    // ปลดล็อคขอบเขตเดิมก่อนเปลี่ยนโหมด เพื่อไม่ให้ถูกตีกรอบหลุด
-    map.setMaxBounds(null);
-    if (currentTileLayer && map.hasLayer(currentTileLayer)) map.removeLayer(currentTileLayer);
-    if (currentOverlayLayer && map.hasLayer(currentOverlayLayer)) map.removeLayer(currentOverlayLayer);
-    markers.forEach(m => { if (map.hasLayer(m)) map.removeLayer(m); });
-    markers = [];
-  }
-
-  if (selectedMode === 'campus') {
-    map.options.maxBoundsViscosity = 0.8;
-    
-    // ขอบเขตพิกัดจริงของโรงพยาบาลพยุหะคีรีตามที่ระบุ:
-    // จุดอ้างอิง: [15.4765487, 100.1371425] ถึง [15.4776960, 100.1384024]
-    const hospitalBounds = L.latLngBounds(
-      [15.4750, 100.1355], // ทิศตะวันตกเฉียงใต้ (ครอบคลุมทางเข้า-ออก)
-      [15.4795, 100.1400]  // ทิศตะวันออกเฉียงเหนือ (ครอบคลุมอาคารทั้งหมด)
-    );
-
-    map.setMaxBounds(hospitalBounds);
-    map.setMinZoom(16); // ซูมออกได้พอดีกับขอบเขตพื้นที่โรงพยาบาล
-    map.setMaxZoom(20); // ซูมเข้าได้ถึงระดับ 20 เห็นหลังคาตึกชัดเจน
-    
-    // แผนที่ภาพถ่ายดาวเทียมความคมชัดสูงเฉพาะบริเวณโรงพยาบาลพยุหะคีรี
-    currentTileLayer = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-      subdomains: ['0', '1', '2', '3'],
-      minZoom: 16,
-      maxZoom: 20,
-      bounds: hospitalBounds,
-      attribution: '© Google Maps Satellite - โรงพยาบาลพยุหะคีรี'
-    }).addTo(map);
-
-    // เล็งจุดกึ่งกลางพื้นที่โรงพยาบาลพยุหะคีรี
-    map.setView([15.47712, 100.13777], 18);
-  } else {
-    const cfg = floorConfigs[selectedMode];
-    if (!cfg) return;
-
-    currentOverlayLayer = L.imageOverlay(cfg.imageUrl, cfg.bounds).addTo(map);
-    
-    // ล็อคขอบเขตไม่ให้เลื่อนหลุดผัง และคำนวณการย่อสุดให้พอดีจอพอดี
-    map.options.maxBoundsViscosity = 1.0;
-    map.setMaxBounds(cfg.bounds);
-    map.setMaxZoom(4); // ขยายได้เต็มที่ระดับ 4 เพื่อส่องดูรายละเอียดชัดเจน
-    
-    map.fitBounds(cfg.bounds);
-    const fitZoom = map.getBoundsZoom(cfg.bounds);
-    map.setMinZoom(fitZoom); // ล็อคระดับย่อสุดให้หยุดที่พอดีกับหน้าจอ ไม่หลุดขอบ
-  }
-
-  setTimeout(() => {
-    if (map) map.invalidateSize();
-  }, 100);
-
-  renderMapPins();
-};
-
-function showMapToast(msg) {
-  let toast = document.getElementById('map-toast-notification');
-  if (!toast) {
-    toast = document.createElement('div');
-    toast.id = 'map-toast-notification';
-    toast.className = 'map-toast';
-    document.body.appendChild(toast);
-  }
-  toast.innerText = msg;
-  toast.classList.add('show');
-  setTimeout(() => toast.classList.remove('show'), 3500);
-}
-
-let activeRelocateAssetId = null;
-
-window.startRelocatePin = function (assetId) {
-  const item = assetsList.find(a => a.assetId === assetId);
-  if (!item) return;
-
-  activeRelocateAssetId = assetId;
-  if (map) map.closePopup();
-
-  let relocateBanner = document.getElementById('map-relocate-banner');
-  if (!relocateBanner) {
-    relocateBanner = document.createElement('div');
-    relocateBanner.id = 'map-relocate-banner';
-    relocateBanner.style.cssText = 'background:#0284c7; color:white; padding:10px 16px; border-radius:8px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; font-weight:600; font-size:13px; box-shadow:0 2px 8px rgba(0,0,0,0.2);';
-    const floorMapElem = document.getElementById('floor-map');
-    if (floorMapElem && floorMapElem.parentNode) {
-      floorMapElem.parentNode.insertBefore(relocateBanner, floorMapElem);
-    }
-  }
-
-  relocateBanner.innerHTML = `
-    <div>📍 <b>กำลังย้ายจุด [${item.assetId}]:</b> กรุณาคลิกบนแผนที่ ณ จุดติดตั้งใหม่ที่ต้องการ</div>
-    <button onclick="cancelRelocatePin()" class="btn-sm" style="background:#ffffff; color:#0284c7; border:none; padding:4px 12px; font-weight:700; border-radius:6px; cursor:pointer;">✕ ยกเลิก</button>
-  `;
-  relocateBanner.style.display = 'flex';
-
-  if (map) {
-    map.getContainer().style.cursor = 'crosshair';
-    map.once('click', function (e) {
-      if (!activeRelocateAssetId) return;
-
-      if (currentMapMode === 'campus') {
-        item.campusCoord = { lat: e.latlng.lat, lng: e.latlng.lng };
-      } else {
-        const newY = Math.round(e.latlng.lat);
-        const newX = Math.round(e.latlng.lng);
-        item.floorCoord = [newY, newX];
-      }
-
-      storageService.set('pyh_assets_data', assetsList);
-      if (isFirebaseReady() && db && item.firestoreId) {
-        const updateData = (currentMapMode === 'campus') ? { campusCoord: item.campusCoord } : { floorCoord: item.floorCoord };
-        updateDoc(doc(db, "assets", item.firestoreId), updateData).catch(err => console.warn(err));
-      }
-
-      window.cancelRelocatePin();
-      renderMapPins();
-      showMapToast('📍 ย้ายตำแหน่ง [' + item.assetId + '] เรียบร้อยแล้ว');
-    });
-  }
-};
-
-window.cancelRelocatePin = function () {
-  activeRelocateAssetId = null;
-  const relocateBanner = document.getElementById('map-relocate-banner');
-  if (relocateBanner) relocateBanner.style.display = 'none';
-  if (map) map.getContainer().style.cursor = '';
-};
-
-// ==========================================
-// การเพิ่มจุดติดตั้งใหม่บนแดชบอร์ดโดย Admin (Quick Add on Dashboard)
-// ==========================================
-let isAddingAssetOnDashboard = false;
-let quickAddFloorCoord = [280, 500];
-let quickAddCampusCoord = { lat: 15.4544, lng: 100.1347 };
-
-window.startAddAssetOnDashboard = function () {
-  if (currentUserRole !== 'admin') {
-    alert("ขออภัย: ฟังก์ชันนี้เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น");
-    return;
-  }
-
-  isAddingAssetOnDashboard = true;
-  if (map) map.closePopup();
-
-  let addBanner = document.getElementById('map-add-asset-banner');
-  if (!addBanner) {
-    addBanner = document.createElement('div');
-    addBanner.id = 'map-add-asset-banner';
-    const floorMapElem = document.getElementById('floor-map');
-    if (floorMapElem && floorMapElem.parentNode) {
-      floorMapElem.parentNode.insertBefore(addBanner, floorMapElem);
-    }
-  }
-
-  const currentBuildingName = (currentMapMode === 'campus')
-    ? 'ภาพรวมวิทยาเขต (GPS)'
-    : (floorConfigs[currentMapMode]?.name || 'ผังอาคารปัจจุบัน');
-
-  addBanner.style.cssText = 'background:linear-gradient(135deg, #059669, #10b981); color:white; padding:12px 16px; border-radius:8px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; font-weight:600; font-size:13px; box-shadow:0 3px 10px rgba(0,0,0,0.2);';
-  addBanner.innerHTML = `
-    <div>➕ <b>โหมดเพิ่มอุปกรณ์ [${currentBuildingName}]:</b> กรุณาคลิกบนตำแหน่งที่ต้องการติดตั้งบนผัง</div>
-    <button onclick="cancelAddAssetOnDashboard()" class="btn-sm" style="background:#ffffff; color:#059669; border:none; padding:4px 12px; font-weight:700; border-radius:6px; cursor:pointer;">✕ ยกเลิก</button>
-  `;
-  addBanner.style.display = 'flex';
-
-  if (map) {
-    map.getContainer().style.cursor = 'crosshair';
-    map.once('click', function (e) {
-      if (!isAddingAssetOnDashboard) return;
-
-      if (currentMapMode === 'campus') {
-        quickAddCampusCoord = { lat: e.latlng.lat, lng: e.latlng.lng };
-        quickAddFloorCoord = [280, 500];
-      } else {
-        const newY = Math.round(e.latlng.lat);
-        const newX = Math.round(e.latlng.lng);
-        quickAddFloorCoord = [newY, newX];
-        quickAddCampusCoord = { lat: 15.47712, lng: 100.13777 };
-      }
-
-      window.cancelAddAssetOnDashboard();
-      window.openQuickAddModal();
-    });
-  }
-};
-
-window.cancelAddAssetOnDashboard = function () {
-  isAddingAssetOnDashboard = false;
-  const addBanner = document.getElementById('map-add-asset-banner');
-  if (addBanner) addBanner.style.display = 'none';
-  if (map) map.getContainer().style.cursor = '';
-};
-
-window.openQuickAddModal = function () {
-  const modal = document.getElementById('quick-add-modal');
-  if (!modal) return;
-
-  const currentBuildingName = (currentMapMode === 'campus')
-    ? 'อาคารอุบัติเหตุ (ชั้นล่าง)'
-    : (floorConfigs[currentMapMode]?.name || 'อาคารอุบัติเหตุ (ชั้นล่าง)');
-
-  const buildingLabel = document.getElementById('quick-add-building-label');
-  if (buildingLabel) buildingLabel.innerText = currentBuildingName;
-
-  const coordLabel = document.getElementById('quick-add-coord-label');
-  if (coordLabel) {
-    if (currentMapMode === 'campus') {
-      coordLabel.innerText = `GPS: ${quickAddCampusCoord.lat.toFixed(5)}, ${quickAddCampusCoord.lng.toFixed(5)}`;
-    } else {
-      coordLabel.innerText = `ผังชั้น: Y: ${quickAddFloorCoord[0]}, X: ${quickAddFloorCoord[1]}`;
-    }
-  }
-
-  window.autoSuggestQuickAddId();
-  modal.classList.remove('hidden');
-};
-
-window.closeQuickAddModal = function () {
-  const modal = document.getElementById('quick-add-modal');
-  if (modal) modal.classList.add('hidden');
-  isAddingAssetOnDashboard = false;
-};
-
-const buildingZoneMap = {
-  building_er_lower: 'ER1',
-  building_er_upper: 'ER2',
-  building_hpc: 'HPC',
-  building_ipd: 'IPD',
-  building_nisit: 'NSK',
-  building_opd_dm: 'OPD',
-  building_pharma_rehab: 'PRC',
-  building_thai_med: 'TTM',
-  building_canteen: 'CAN'
-};
-
-window.getNextAssetId = function (buildingId, typeName) {
-  const zone = buildingZoneMap[buildingId] || 'ER1';
-  const typeStr = (typeName || '').toLowerCase();
-  const isFE = typeStr.includes('ถังดับเพลิง') || typeStr.includes('clean') || typeStr.includes('co2') || typeStr.includes('dry') || typeStr.includes('fe') || typeStr.includes('เคมี');
-  const typeCode = isFE ? 'FE' : 'EM';
-  const prefix = `PYH-${typeCode}-${zone}-`;
-
-  let maxNum = 0;
-  if (Array.isArray(assetsList)) {
-    assetsList.forEach(a => {
-      if (!a.assetId) return;
-      const id = a.assetId.trim().toUpperCase();
-      if (id.startsWith(prefix)) {
-        const numPart = id.slice(prefix.length);
-        const n = parseInt(numPart, 10);
-        if (!isNaN(n) && n > maxNum) maxNum = n;
-      }
-    });
-  }
-
-  const nextSeq = String(maxNum + 1).padStart(2, '0');
-  return `${prefix}${nextSeq}`;
-};
-
-window.autoSuggestQuickAddId = function () {
-  const typeSelect = document.getElementById('quick-add-type');
-  const idInput = document.getElementById('quick-add-id');
-  if (!idInput) return;
-
-  const targetBuildingId = (currentMapMode === 'campus') ? 'building_er_lower' : currentMapMode;
-  const type = typeSelect ? typeSelect.value : '';
-  const nextId = window.getNextAssetId(targetBuildingId, type);
-  idInput.value = nextId;
-
-  const quickBadge = document.getElementById('quick-add-id-auto-badge');
-  if (quickBadge) {
-    quickBadge.innerText = `⚡ รันต่ออัตโนมัติ: ${nextId}`;
-  }
-};
-
-window.autoSuggestRegisterId = function () {
-  const regIdInput = document.getElementById('reg-id');
-  const buildingSelect = document.getElementById('reg-building-select');
-  const typeSelect = document.getElementById('reg-type');
-  if (!regIdInput || !buildingSelect || !typeSelect) return;
-
-  const buildingId = buildingSelect.value;
-  const type = typeSelect.value;
-  const nextId = window.getNextAssetId(buildingId, type);
-  regIdInput.value = nextId;
-
-  const autoBadge = document.getElementById('reg-id-auto-badge');
-  if (autoBadge) {
-    autoBadge.innerText = `⚡ รันต่ออัตโนมัติ: ${nextId}`;
-  }
-};
-
-window.submitQuickAddAsset = async function () {
-  if (!requireLogin('เพิ่มอุปกรณ์ใหม่')) return;
-  const idInput = document.getElementById('quick-add-id');
-  const typeSelect = document.getElementById('quick-add-type');
-  const locationInput = document.getElementById('quick-add-location');
-
-  const assetId = idInput ? idInput.value.trim() : '';
-  const type = typeSelect ? typeSelect.value : 'ถังดับเพลิง ผงเคมีแห้ง (Dry Chemical)';
-  const location = locationInput ? locationInput.value.trim() : 'บริเวณจุดติดตั้งใหม่';
-
-  if (!assetId) {
-    alert('กรุณาระบุรหัสประจำอุปกรณ์');
-    return;
-  }
-
-  if (assetsList.some(a => a.assetId.toUpperCase() === assetId.toUpperCase())) {
-    alert(`ขออภัย: รหัสอุปกรณ์ "${assetId}" มีอยู่ในระบบแล้ว กรุณาใช้รหัสอื่น`);
-    return;
-  }
-
-  const targetBuildingId = (currentMapMode === 'campus') ? 'building_er_lower' : currentMapMode;
-  const targetBuildingName = floorConfigs[targetBuildingId]?.name || 'อาคารอุบัติเหตุ (ชั้นล่าง)';
-
-  const newAsset = {
-    assetId: assetId,
-    type: type,
-    building: targetBuildingName,
-    buildingId: targetBuildingId,
-    floor: 1,
-    location: location,
-    status: 'READY',
-    lastChecked: new Date().toISOString(),
-    lastInspector: currentOfficer,
-    notes: 'ติดตั้งใหม่โดยผู้ดูแลระบบ',
-    floorCoord: [quickAddFloorCoord[0], quickAddFloorCoord[1]],
-    campusCoord: { lat: quickAddCampusCoord.lat, lng: quickAddCampusCoord.lng }
-  };
-
-  assetsList.push(newAsset);
-  assetsList = deduplicateAssets(assetsList);
-  storageService.set('pyh_assets_data', assetsList);
-
-  if (isFirebaseReady() && db) {
-    try {
-      const docId = assetId.replace(/[^a-zA-Z0-9]/g, '_');
-      await setDoc(doc(db, "assets", docId), {
-        ...newAsset,
-        createdAt: serverTimestamp()
-      });
-      newAsset.firestoreId = docId;
-    } catch (err) {
-      console.warn("Firestore save asset error:", err);
-    }
-  }
-
-  window.closeQuickAddModal();
-  updateDashboardUI();
-  renderMapPins();
-  showMapToast(`✅ บันทึกอุปกรณ์ [${assetId}] บนผังเรียบร้อยแล้ว!`);
-};
-
-export function renderMapPins() {
-  if (!map) return;
-  markers.forEach(m => { if (map.hasLayer(m)) map.removeLayer(m); });
-  markers = [];
-
-  const isAdmin = currentUserRole === 'admin';
-  const isGuest = (!currentUserRole || currentUserRole === 'guest');
-
-  if (currentMapMode === 'campus') {
-    // โหลดตำแหน่งแลนด์มาร์กอาคารจาก localStorage (หรือค่าเริ่มต้น) เพื่อให้ปรับย้ายตำแหน่งได้
-    const defaultLandmarks = [
-      { id: 'building_er_lower', name: '🏢 ตึกอุบัติเหตุ (ชั้นล่าง)', sub: 'ER 1', lat: 15.47715, lng: 100.13780 },
-      { id: 'building_er_upper', name: '🏢 ตึกอุบัติเหตุ (ชั้นบน)', sub: 'ห้องบริหารทั่วไป', lat: 15.47732, lng: 100.13780 },
-      { id: 'building_hpc', name: '🏥 ส่งเสริมสุขภาพ (HPC)', sub: 'ตรวจสุขภาพ & ทันตกรรม', lat: 15.47675, lng: 100.13735 },
-      { id: 'building_ipd', name: '🛏️ ผู้ป่วยใน (IPD)', sub: 'หอผู้ป่วยใน', lat: 15.47738, lng: 100.13825 },
-      { id: 'building_nisit', name: '🩺 ตึกนิสิตคุณากร', sub: 'Covid-19 / ARI Clinic', lat: 15.47648, lng: 100.13752 },
-      { id: 'building_opd_dm', name: '🏥 ตึกแก้วกัลยา (OPD)', sub: 'อาคารผู้ป่วยนอก', lat: 15.47762, lng: 100.13798 },
-      { id: 'building_pharma_rehab', name: '💊 เวชศาสตร์ฯ-โภชนาการ-คลังยา', sub: 'เวชศาสตร์ฟื้นฟู-คลังยา-จ่ายกลาง', lat: 15.47690, lng: 100.13845 },
-      { id: 'building_thai_med', name: '🌿 อาคารแพทย์แผนไทย', sub: 'แพทย์แผนไทยและแพทย์ทางเลือก', lat: 15.47660, lng: 100.13815 },
-      { id: 'building_canteen', name: '🍲 อาคารโรงอาหาร', sub: 'ศูนย์อาหารและร้านค้า', lat: 15.47635, lng: 100.13785 }
-    ];
-
-    let campusLandmarks = defaultLandmarks;
-    try {
-      const savedLandmarks = storageService.get('pyh_campus_landmarks');
-      if (savedLandmarks) {
-        const parsed = JSON.parse(savedLandmarks);
-        campusLandmarks = defaultLandmarks.map(def => {
-          const found = parsed.find(p => p.id === def.id);
-          return found ? { ...def, lat: found.lat, lng: found.lng } : def;
-        });
-      }
-    } catch (e) { }
-
-    window.saveCampusLandmarkCoord = function(bldgId, newLat, newLng) {
-      let saved = [];
-      try {
-        const raw = storageService.get('pyh_campus_landmarks');
-        if (raw) saved = JSON.parse(raw);
-      } catch (e) { }
-      const idx = saved.findIndex(s => s.id === bldgId);
-      if (idx >= 0) {
-        saved[idx].lat = newLat;
-        saved[idx].lng = newLng;
-      } else {
-        saved.push({ id: bldgId, lat: newLat, lng: newLng });
-      }
-      storageService.set('pyh_campus_landmarks', saved);
-      if (isFirebaseReady() && db) {
-        setDoc(doc(db, "system_settings", "campus_landmarks"), { landmarks: saved }, { merge: true }).catch(err => console.warn(err));
-      }
-    };
-
-    campusLandmarks.forEach(bldg => {
-      const bldgIcon = L.divIcon({
-        html: `
-          <div style="background:linear-gradient(135deg, #0284c7, #0369a1); color:white; padding:4px 8px; border-radius:14px; font-size:11px; font-weight:bold; white-space:nowrap; border:2px solid #ffffff; box-shadow:0 3px 8px rgba(0,0,0,0.4); display:flex; align-items:center; gap:4px; cursor:${isAdmin ? 'grab' : 'pointer'};">
-            ${isAdmin ? '<span style="opacity:0.8;">⠿</span>' : ''}<span>${bldg.name}</span>
-          </div>
-        `,
-        className: 'campus-building-label',
-        iconAnchor: [50, 15]
-      });
-
-      const bldgMarker = L.marker([bldg.lat, bldg.lng], {
-        icon: bldgIcon,
-        zIndexOffset: 500,
-        draggable: isAdmin
-      }).addTo(map);
-
-      if (isAdmin) {
-        bldgMarker.on('dragstart', function () {
-          bldgMarker.closePopup();
-          if (map) map.dragging.disable();
-        });
-
-        bldgMarker.on('dragend', function (e) {
-          if (map) map.dragging.enable();
-          const newPos = e.target.getLatLng();
-          bldg.lat = newPos.lat;
-          bldg.lng = newPos.lng;
-          window.saveCampusLandmarkCoord(bldg.id, newPos.lat, newPos.lng);
-          showMapToast(`📍 ย้ายตำแหน่งป้าย [${bldg.name}] เรียบร้อยแล้ว`);
-        });
-      }
-
-      bldgMarker.bindPopup(`
-        <div style="font-size:13px; text-align:center; min-width:180px; padding:4px;">
-          <b style="color:#0284c7; font-size:14px;">${bldg.name}</b><br>
-          <span style="color:#64748b; font-size:11.5px;">${bldg.sub}</span>
-          ${isAdmin ? `
-            <div style="margin-top:6px; font-size:10.5px; color:#16a34a; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:4px; padding:3px 6px;">
-              🛠️ <b>สิทธิ์แอดมิน:</b> คลิกลากป้ายเพื่อขยับจุดได้ทันที
-            </div>
-          ` : ''}
-          <div style="margin-top:8px;">
-            <button onclick="selectBuildingFloor('${bldg.id}')" class="btn-sm" style="width:100%; background:#0284c7; color:white; border:none; padding:8px 12px; font-weight:700; border-radius:6px; cursor:pointer;">
-              🗺️ คลิกเปิดดูผังอาคารนี้
-            </button>
-          </div>
-        </div>
-      `);
-      markers.push(bldgMarker);
-    });
-
-    const campusAssets = assetsList.filter(a => a.campusCoord);
-    campusAssets.forEach((item, index) => {
-      const isReady = item.status === 'READY';
-      const color = isReady ? '#16a34a' : '#dc2626';
-
-      let marker;
-      if (isAdmin) {
-        const pinIcon = L.divIcon({
-          html: '<div class="admin-draggable-pin" style="background:' + color + '; border:2.5px solid #ffffff; box-shadow:0 0 10px rgba(0,0,0,0.6); width:24px; height:24px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-size:12px; font-weight:bold; cursor:grab;"><span style="pointer-events:none;">⠿</span></div>',
-          className: 'custom-pin-container',
-          iconSize: [24, 24],
-          iconAnchor: [12, 12]
-        });
-
-        marker = L.marker([item.campusCoord.lat, item.campusCoord.lng], {
-          icon: pinIcon,
-          draggable: true,
-          title: '[แอดมิน] คลิกลากเพื่อย้าย ' + item.assetId
-        }).addTo(map);
-
-        marker.on('dragstart', function () {
-          marker.closePopup();
-          if (map) map.dragging.disable();
-        });
-
-        marker.on('dragend', function (e) {
-          if (map) map.dragging.enable();
-          const newLatLng = e.target.getLatLng();
-          item.campusCoord = { lat: newLatLng.lat, lng: newLatLng.lng };
-          storageService.set('pyh_assets_data', assetsList);
-          if (isFirebaseReady() && db && item.firestoreId) {
-            updateDoc(doc(db, "assets", item.firestoreId), { campusCoord: item.campusCoord }).catch(err => console.warn(err));
-          }
-          showMapToast('📍 ย้ายพิกัดดาวเทียมของ [' + item.assetId + '] เรียบร้อยแล้ว');
-        });
-      } else {
-        marker = L.circleMarker([item.campusCoord.lat, item.campusCoord.lng], {
-          color: '#ffffff',
-          fillColor: color,
-          fillOpacity: 0.9,
-          weight: 2,
-          radius: 8
-        }).addTo(map);
-      }
-
-      const adminPopupHtml = isAdmin ? `
-        <div style="margin:8px 0; padding:8px 10px; background:#f0fdf4; border:1px solid #86efac; border-radius:6px; text-align:left;">
-          <div style="font-size:12px; color:#166534; font-weight:700; margin-bottom:3px;">🛠️ สิทธิ์แอดมิน: ย้ายจุดติดตั้ง</div>
-          <div style="font-size:11px; color:#15803d; line-height:1.3;">• คลิกลากหมุด <b>⠿</b> บนแผนที่ หรือ</div>
-          <button onclick="startRelocatePin('${item.assetId}')" class="btn-sm" style="margin-top:5px; width:100%; background:#0284c7; color:white; font-size:11.5px; padding:6px 10px; font-weight:600; border:none; border-radius:5px; cursor:pointer;">
-            📍 คลิกที่นี่เพื่อย้ายตำแหน่งจุดนี้
-          </button>
-        </div>
-      ` : '';
-
-      marker.bindPopup(`
-        <div style="font-size:13px;">
-          <div style="display:inline-block; background:#e0f2fe; color:#0369a1; font-weight:bold; padding:2px 8px; border-radius:4px; font-size:11px; margin-bottom:4px;">ลำดับที่ ${index + 1}</div><br>
-          <b>${item.assetId}</b><br>
-          ${item.type}<br>
-          ${item.building} (${item.location})<br>
-          สถานะ: <b style="color:${color}">${isReady ? '✅ พร้อมใช้งาน' : item.status === 'REPAIRING' ? '🛠️ อยู่ระหว่างส่งซ่อม' : '⚠️ ชำรุด/แจ้งซ่อม'}</b><br>
-          ${adminPopupHtml}
-          ${(!isGuest && item.status === 'ISSUE') ? `<button onclick="markAssetRepairing('${item.assetId}')" class="btn-sm" style="margin-top:6px; width:100%; background:#f59e0b; color:white;">🔧 ส่งซ่อมบำรุง</button>` : ''}
-          ${(!isGuest && item.status === 'REPAIRING') ? `<button onclick="openRepairCompleteModal('${item.assetId}')" class="btn-sm" style="margin-top:6px; width:100%; background:#10b981; color:white;">✅ ซ่อมเสร็จแล้ว</button>` : ''}
-          ${!isGuest ? `<button onclick="handleScanned('${item.assetId}')" class="btn-sm" style="margin-top:6px; width:100%; background:#00695c; color:white;">ตรวจเช็กจุดนี้</button>` : ''}
-          <button onclick="showAssetHistoryModal('${item.assetId}')" class="btn-sm" style="margin-top:6px; width:100%; background:#2563eb; color:white;">📜 ดูประวัติ</button>
-        </div>
-      `);
-      markers.push(marker);
-    });
-  } else {
-    // ปักหมุดบนผังอาคาร
-    const buildingAssets = assetsList.filter(a => a.buildingId === currentMapMode);
-    buildingAssets.forEach((item, index) => {
-      if (!item.floorCoord) return;
-      const isReady = item.status === 'READY';
-      const pinColor = isReady ? '#16a34a' : '#dc2626';
-
-      let marker;
-      if (isAdmin) {
-        const pinIcon = L.divIcon({
-          html: '<div class="admin-draggable-pin" style="background:' + pinColor + '; border:2.5px solid #ffffff; box-shadow:0 0 10px rgba(0,0,0,0.6); width:24px; height:24px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:white; font-size:12px; font-weight:bold; cursor:grab;"><span style="pointer-events:none;">⠿</span></div>',
-          className: 'custom-pin-container',
-          iconSize: [24, 24],
-          iconAnchor: [12, 12]
-        });
-
-        marker = L.marker(item.floorCoord, {
-          icon: pinIcon,
-          draggable: true,
-          title: '[แอดมิน] คลิกลากเพื่อย้าย ' + item.assetId
-        }).addTo(map);
-
-        marker.on('dragstart', function () {
-          marker.closePopup();
-          if (map) map.dragging.disable();
-        });
-
-        marker.on('dragend', function (e) {
-          if (map) map.dragging.enable();
-          const newLatLng = e.target.getLatLng();
-          const newY = Math.round(newLatLng.lat);
-          const newX = Math.round(newLatLng.lng);
-          item.floorCoord = [newY, newX];
-          storageService.set('pyh_assets_data', assetsList);
-          if (isFirebaseReady() && db && item.firestoreId) {
-            updateDoc(doc(db, "assets", item.firestoreId), { floorCoord: [newY, newX] }).catch(err => console.warn(err));
-          }
-          showMapToast('📍 ย้ายตำแหน่ง [' + item.assetId + '] ไปยังพิกัด [Y: ' + newY + ', X: ' + newX + '] เรียบร้อยแล้ว');
-        });
-      } else {
-        marker = L.circleMarker(item.floorCoord, {
-          radius: 9,
-          fillColor: pinColor,
-          color: '#ffffff',
-          weight: 2,
-          opacity: 1,
-          fillOpacity: 0.95
-        }).addTo(map);
-      }
-
-      const adminPopupHtml = isAdmin ? `
-        <div style="margin:8px 0; padding:8px 10px; background:#f0fdf4; border:1px solid #86efac; border-radius:6px; text-align:left;">
-          <div style="font-size:12px; color:#166534; font-weight:700; margin-bottom:3px;">🛠️ สิทธิ์แอดมิน: ย้ายจุดติดตั้ง</div>
-          <div style="font-size:11px; color:#15803d; line-height:1.3;">• คลิกลากหมุด <b>⠿</b> บนแผนที่ หรือ</div>
-          <button onclick="startRelocatePin('${item.assetId}')" class="btn-sm" style="margin-top:5px; width:100%; background:#0284c7; color:white; font-size:11.5px; padding:6px 10px; font-weight:600; border:none; border-radius:5px; cursor:pointer;">
-            📍 คลิกที่นี่เพื่อย้ายตำแหน่งจุดนี้
-          </button>
-        </div>
-      ` : '';
-
-      marker.bindPopup(`
-        <div style="font-size: 13px;">
-          <div style="display:inline-block; background:#e0f2fe; color:#0369a1; font-weight:bold; padding:2px 8px; border-radius:4px; font-size:11px; margin-bottom:4px;">ลำดับที่ ${index + 1}</div><br>
-          <strong style="color: #0284c7;">${item.assetId}</strong><br>
-          <b>ประเภท:</b> ${item.type}<br>
-          <b>จุดติดตั้ง:</b> ${item.location}<br>
-          <b>สถานะ:</b> <span style="color:${pinColor}; font-weight:bold;">
-            ${isReady ? '✅ พร้อมใช้งาน' : item.status === 'REPAIRING' ? '🛠️ อยู่ระหว่างส่งซ่อม' : '⚠️ ชำรุด/แจ้งซ่อม'}
-          </span><br>
-          ${adminPopupHtml}
-          ${(!isGuest && item.status === 'ISSUE') ? `<button onclick="markAssetRepairing('${item.assetId}')" class="btn-sm" style="margin-top:6px; width:100%; background:#f59e0b; color:white;">🔧 ส่งซ่อมบำรุง</button>` : ''}
-          ${(!isGuest && item.status === 'REPAIRING') ? `<button onclick="openRepairCompleteModal('${item.assetId}')" class="btn-sm" style="margin-top:6px; width:100%; background:#10b981; color:white;">✅ ซ่อมเสร็จแล้ว (คืนสถานะปกติ)</button>` : ''}
-          ${!isGuest ? `
-          <button onclick="handleScanned('${item.assetId}')" class="btn-sm" style="margin-top:6px; width:100%; background: #00695c; color: white;">
-            บันทึกตรวจเช็กจุดนี้
-          </button>
-          ` : ''}
-          <button onclick="showAssetHistoryModal('${item.assetId}')" class="btn-sm" style="margin-top:6px; width:100%; background:#2563eb; color:white;">📜 ดูประวัติ</button>
-        </div>
-      `);
-      markers.push(marker);
-    });
-  }
-
-  // อัปเดตการ์ดลำดับจุดติดตั้งด้านล่างแผนที่ (Dashboard Asset Quick Chips)
-  renderDashboardAssetChips();
-  renderTechRoutingList();
-}
+// Map Controller ถูกแยกไปที่ ./js/map-controller.js แล้ว
+initMapController({
+  getAssetsList: () => assetsList,
+  setAssetsList: (val) => { assetsList = val; },
+  getCurrentUserRole: () => getVerifiedRole(),
+  getCurrentOfficer: () => currentOfficer,
+  isFirebaseReady,
+  db,
+  doc,
+  setDoc,
+  updateDoc,
+  serverTimestamp,
+  deduplicateAssets,
+  requireLogin,
+  updateDashboardUI,
+  renderDashboardAssetChips,
+  renderTechRoutingList
+});
+
+export { initMap, renderMapPins };
+window.selectBuildingFloor = selectBuildingFloor;
+window.changeMapLevel = changeMapLevel;
+window.startRelocatePin = startRelocatePin;
+window.cancelRelocatePin = cancelRelocatePin;
+window.startAddAssetOnDashboard = startAddAssetOnDashboard;
+window.cancelAddAssetOnDashboard = cancelAddAssetOnDashboard;
+window.openQuickAddModal = openQuickAddModal;
+window.closeQuickAddModal = closeQuickAddModal;
+window.getNextAssetId = getNextAssetId;
+window.autoSuggestQuickAddId = autoSuggestQuickAddId;
+window.autoSuggestRegisterId = autoSuggestRegisterId;
+window.submitQuickAddAsset = submitQuickAddAsset;
 
 let _currentDashboardView = 'map'; // 'map' | 'list'
 
@@ -1523,8 +940,8 @@ function renderTechRoutingList() {
   if (!listEl) return;
 
   const currentAssets = currentMapMode === 'campus'
-    ? assetsList.filter(a => a.campusCoord)
-    : assetsList.filter(a => a.buildingId === currentMapMode);
+    ? assetsList.filter(a => isAssetActive(a) && a.campusCoord)
+    : assetsList.filter(a => isAssetActive(a) && a.buildingId === currentMapMode);
 
   if (currentAssets.length === 0) {
     listEl.innerHTML = `
@@ -1600,8 +1017,8 @@ function renderDashboardAssetChips() {
   if (!chipsContainer) return;
 
   const currentAssets = currentMapMode === 'campus'
-    ? assetsList.filter(a => a.campusCoord)
-    : assetsList.filter(a => a.buildingId === currentMapMode);
+    ? assetsList.filter(a => isAssetActive(a) && a.campusCoord)
+    : assetsList.filter(a => isAssetActive(a) && a.buildingId === currentMapMode);
 
   if (countEl) countEl.innerText = currentAssets.length;
   chipsContainer.innerHTML = '';
@@ -1920,6 +1337,10 @@ window.openInspectionForm = function (assetId) {
     alert(`ไม่พบอุปกรณ์รหัส "${assetId}" ในระบบ กรุณาตรวจสอบหรือลงทะเบียนใหม่`);
     return;
   }
+  if (!isAssetActive(asset)) {
+    alert(`⚠️ อุปกรณ์รหัส "${asset.assetId}" อยู่ในสถานะยกเลิกใช้งาน (Decommissioned)\nกรุณาให้ผู้ดูแลระบบกู้คืนอุปกรณ์ก่อนบันทึกผลการตรวจ`);
+    return;
+  }
 
   switchTab('scanner');
 
@@ -1932,8 +1353,9 @@ window.openInspectionForm = function (assetId) {
   const roleInput = document.getElementById('inspect-inspector-role');
   if (nameInput && roleInput) {
     if (!nameInput.value) {
-      nameInput.value = getCleanName(currentOfficer) || 'นายสุวิทย์ พวงสมบัติ';
-      roleInput.value = 'นายช่างเทคนิค';
+      const savedOfficer = currentOfficer || localStorage.getItem('hospital_safety_officer_name') || '';
+      nameInput.value = getCleanName(savedOfficer);
+      roleInput.value = (currentUserRole === 'admin' ? 'ผู้ดูแลระบบ (Admin)' : 'ช่างเทคนิคผู้ตรวจเช็ก');
     }
   }
 
@@ -1957,8 +1379,8 @@ window.handleScanned = function (rawInput) {
   const session = getSession();
   const isLoggedIn = (session && session.officer && currentUserRole !== 'guest');
 
-  if (isLoggedIn) {
-    // เจ้าหน้าที่เข้าสู่ระบบแล้ว -> เปิดหน้าบันทึกตรวจเช็กทันที
+  if (isLoggedIn && isAssetActive(asset)) {
+    // เจ้าหน้าที่เข้าสู่ระบบแล้วและอุปกรณ์ยังใช้งานอยู่ -> เปิดหน้าบันทึกตรวจเช็กทันที
     window.openInspectionForm(assetId);
   } else {
     // คนนอก / ยังไม่ล็อกอิน -> แสดงการ์ดข้อมูลประวัติและการรับรองก่อน พร้อมปุ่มกดเข้าตรวจเช็ก
@@ -2196,13 +1618,18 @@ window.renderAssetListTable = function () {
   const keyword = (document.getElementById('asset-search')?.value || '').toLowerCase();
   const sortMode = document.getElementById('asset-sort')?.value || 'default';
 
-  let filtered = assetsList.filter(a =>
-    !keyword ||
-    a.assetId?.toLowerCase().includes(keyword) ||
-    a.type?.toLowerCase().includes(keyword) ||
-    a.location?.toLowerCase().includes(keyword) ||
-    a.building?.toLowerCase().includes(keyword)
-  );
+  const showDecommissionedOnly = (sortMode === 'decommissioned');
+  let filtered = assetsList.filter(a => {
+    const active = isAssetActive(a);
+    if (showDecommissionedOnly ? active : !active) return false;
+    return (
+      !keyword ||
+      a.assetId?.toLowerCase().includes(keyword) ||
+      a.type?.toLowerCase().includes(keyword) ||
+      a.location?.toLowerCase().includes(keyword) ||
+      a.building?.toLowerCase().includes(keyword)
+    );
+  });
 
   // เรียงลำดับ
   if (sortMode === 'issue-first') {
@@ -2223,20 +1650,23 @@ window.renderAssetListTable = function () {
   }
 
   tbody.innerHTML = filtered.map((a, idx) => {
-    const statusBadge = a.status === 'READY'
-      ? `<span class="badge badge-ready">✅ พร้อมใช้</span>`
-      : a.status === 'REPAIRING'
-        ? `<span class="badge badge-repair">🛠️ ส่งซ่อม</span>`
-        : a.status === 'ISSUE'
-          ? `<span class="badge badge-issue">⚠️ แจ้งซ่อม</span>`
-          : `<span style="color:#94a3b8;">-</span>`;
+    const isDecommissioned = !isAssetActive(a);
+    const statusBadge = isDecommissioned
+      ? `<span class="badge" style="background:#e2e8f0; color:#475569; border:1px solid #cbd5e1;">🗄️ ยกเลิกใช้งาน</span>`
+      : a.status === 'READY'
+        ? `<span class="badge badge-ready">✅ พร้อมใช้</span>`
+        : a.status === 'REPAIRING'
+          ? `<span class="badge badge-repair">🛠️ ส่งซ่อม</span>`
+          : a.status === 'ISSUE'
+            ? `<span class="badge badge-issue">⚠️ แจ้งซ่อม</span>`
+            : `<span style="color:#94a3b8;">-</span>`;
 
     // นับจำนวนครั้งที่เคยตรวจอุปกรณ์ชิ้นนี้
     const checkCount = inspectionLogs.filter(l => l.assetId?.toLowerCase() === a.assetId?.toLowerCase()).length;
 
     // ปุ่มส่งซ่อม / บันทึกซ่อมเสร็จ (สำหรับช่างและแอดมิน)
     let repairBtnHtml = '';
-    if (currentUserRole !== 'guest' && currentUserRole !== 'executive') {
+    if (!isDecommissioned && currentUserRole !== 'guest' && currentUserRole !== 'executive') {
       if (a.status === 'ISSUE') {
         repairBtnHtml = `
           <button onclick="markAssetRepairing('${a.assetId}')"
@@ -2260,7 +1690,7 @@ window.renderAssetListTable = function () {
 
     // ปุ่มแก้ไขข้อมูลอุปกรณ์ (สำหรับช่าง, ผู้ตรวจ, และแอดมิน)
     let editBtnHtml = '';
-    if (currentUserRole !== 'guest' && currentUserRole !== 'executive') {
+    if (!isDecommissioned && currentUserRole !== 'guest' && currentUserRole !== 'executive') {
       editBtnHtml = `
         <button onclick="openEditAssetModal('${a.assetId}')"
           title="แก้ไขข้อมูลอุปกรณ์ชิ้นนี้"
@@ -2273,17 +1703,35 @@ window.renderAssetListTable = function () {
       `;
     }
 
-    // ปุ่มลบอุปกรณ์ (เฉพาะสิทธิ์ Admin เท่านั้น)
-    const deleteBtnHtml = (currentUserRole === 'admin')
-      ? `<button onclick="adminDeleteAsset('${a.assetId}')"
-           title="ลบอุปกรณ์ชิ้นนี้ (สิทธิ์แอดมิน)"
-           style="background:#fee2e2; color:#dc2626; border:1px solid #fca5a5; border-radius:6px;
-                  padding:4px 8px; font-size:0.75rem; cursor:pointer; font-weight:600; white-space:nowrap; transition:all 0.15s;"
-           onmouseenter="this.style.background='#fecaca'"
-           onmouseleave="this.style.background='#fee2e2'">
-           🗑️ ลบ
-         </button>`
-      : '';
+    // ปุ่มยกเลิกใช้งาน / กู้คืน / ลบถาวร (เฉพาะสิทธิ์ Admin เท่านั้น)
+    let deleteBtnHtml = '';
+    if (currentUserRole === 'admin') {
+      if (isDecommissioned) {
+        deleteBtnHtml = `
+          <button onclick="adminRestoreAsset('${a.assetId}')"
+            title="กู้คืนอุปกรณ์กลับมาใช้งาน"
+            style="background:#dcfce7; color:#15803d; border:1px solid #86efac; border-radius:6px;
+                   padding:4px 8px; font-size:0.75rem; cursor:pointer; font-weight:600; white-space:nowrap;">
+            ♻️ กู้คืน
+          </button>
+          <button onclick="adminHardDeleteAsset('${a.assetId}')"
+            title="ลบถาวรออกจากฐานข้อมูล"
+            style="background:#fee2e2; color:#991b1b; border:1px solid #fca5a5; border-radius:6px;
+                   padding:4px 8px; font-size:0.73rem; cursor:pointer; font-weight:600; white-space:nowrap;">
+            🗑️ ลบถาวร
+          </button>
+        `;
+      } else {
+        deleteBtnHtml = `<button onclick="adminDeleteAsset('${a.assetId}')"
+             title="ยกเลิกใช้งานอุปกรณ์ (Soft Delete — เก็บประวัติไว้)"
+             style="background:#fee2e2; color:#dc2626; border:1px solid #fca5a5; border-radius:6px;
+                    padding:4px 8px; font-size:0.75rem; cursor:pointer; font-weight:600; white-space:nowrap; transition:all 0.15s;"
+             onmouseenter="this.style.background='#fecaca'"
+             onmouseleave="this.style.background='#fee2e2'">
+             🗄️ ยกเลิกใช้งาน
+           </button>`;
+      }
+    }
 
     return `<tr>
       <td style="text-align:center; color:#94a3b8; font-size:0.8rem; width:40px;">${idx + 1}</td>
@@ -2334,520 +1782,64 @@ window.renderAssetListTable = function () {
 // ==========================================
 // การส่งซ่อมบำรุง & บันทึกซ่อมเสร็จสิ้น (Technician Repair Flow)
 // ==========================================
-window.markAssetRepairing = async function (assetId) {
-  const asset = assetsList.find(a => a.assetId?.toLowerCase() === assetId?.toLowerCase());
-  if (!asset) return;
+// Repair Controller ถูกแยกไปที่ ./js/repair-controller.js แล้ว
+initRepairController({
+  getAssetsList: () => assetsList,
+  getInspectionLogs: () => inspectionLogs,
+  getCurrentOfficer: () => currentOfficer,
+  requireLogin,
+  isFirebaseReady,
+  db,
+  doc,
+  updateDoc,
+  addDoc,
+  collection,
+  serverTimestamp,
+  renderAssetListTable,
+  updateDashboardUI,
+  renderMapPins,
+  renderHistoryTable
+});
+window.markAssetRepairing = markAssetRepairing;
+window.openRepairCompleteModal = openRepairCompleteModal;
+window.closeRepairCompleteModal = closeRepairCompleteModal;
+window.submitAssetRepaired = submitAssetRepaired;
 
-  if (!confirm(`ต้องการส่งซ่อมอุปกรณ์ [${assetId}] ใช่ไหม?\nสถานะจะเปลี่ยนเป็น "🛠️ อยู่ระหว่างส่งซ่อม"`)) {
-    return;
-  }
-
-  const now = new Date();
-  asset.status = 'REPAIRING';
-  asset.repairSentAt = now.toISOString();
-  asset.repairSentBy = currentOfficer || 'ช่างเทคนิค';
-
-  // บันทึกประวัติการส่งซ่อมเข้า inspectionLogs
-  const repairLog = {
-    id: `REPAIR_LOG_${Date.now()}`,
-    assetId: assetId,
-    inspector: currentOfficer || 'ช่างเทคนิค',
-    status: 'REPAIRING',
-    details: 'ส่งซ่อมบำรุง / นำส่งแก้ไข',
-    notes: 'ส่งซ่อมบำรุงอุปกรณ์เนื่องจากมีรายงานข้อบกพร่อง',
-    photoURL: '',
-    timestampStr: now.toLocaleString('th-TH'),
-    timestampISO: now.toISOString()
-  };
-
-  inspectionLogs.unshift(repairLog);
-  storageService.set('pyh_inspection_logs', inspectionLogs);
-  storageService.set('pyh_assets_data', assetsList);
-
-  if (isFirebaseReady() && db) {
-    try {
-      if (asset.firestoreId) {
-        await updateDoc(doc(db, "assets", asset.firestoreId), {
-          status: 'REPAIRING',
-          repairSentAt: serverTimestamp(),
-          repairSentBy: asset.repairSentBy
-        });
-      }
-      await addDoc(collection(db, "inspection_logs"), {
-        ...repairLog,
-        timestamp: serverTimestamp()
-      });
-    } catch (err) {
-      console.warn("Firestore update error on markAssetRepairing", err);
-    }
-  }
-
-  alert(`🛠️ นำส่งซ่อมอุปกรณ์ [${assetId}] เรียบร้อยแล้ว`);
-  renderAssetListTable();
-  updateDashboardUI();
-  renderMapPins();
-  renderHistoryTable();
-};
-
-window.openRepairCompleteModal = function (assetId) {
-  const asset = assetsList.find(a => a.assetId?.toLowerCase() === assetId?.toLowerCase());
-  if (!asset) return;
-
-  const modal = document.getElementById('repair-complete-modal');
-  const targetIdInput = document.getElementById('repair-target-asset-id');
-  const modalTitle = document.getElementById('repair-modal-title');
-  const techNameInput = document.getElementById('repair-technician-name');
-  const notesInput = document.getElementById('repair-notes-input');
-
-  if (targetIdInput) targetIdInput.value = assetId;
-  if (modalTitle) modalTitle.innerText = `✅ รายงานผลการซ่อม: ${assetId}`;
-  if (techNameInput) techNameInput.value = currentOfficer || '';
-  if (notesInput) notesInput.value = '';
-
-  if (modal) modal.style.display = 'flex';
-};
-
-window.closeRepairCompleteModal = function () {
-  const modal = document.getElementById('repair-complete-modal');
-  if (modal) modal.style.display = 'none';
-};
-
-window.submitAssetRepaired = async function () {
-  const assetId = document.getElementById('repair-target-asset-id')?.value;
-  const techName = document.getElementById('repair-technician-name')?.value.trim();
-  const notes = document.getElementById('repair-notes-input')?.value.trim();
-  const submitBtn = document.getElementById('repair-submit-btn');
-
-  if (!assetId || !techName || !notes) {
-    alert("กรุณากรอกข้อมูลช่างผู้ซ่อมและรายละเอียดการแก้ไขให้ครบถ้วน");
-    return;
-  }
-
-  const asset = assetsList.find(a => a.assetId?.toLowerCase() === assetId?.toLowerCase());
-  if (!asset) return;
-
-  if (submitBtn) {
-    submitBtn.innerText = "กำลังบันทึก...";
-    submitBtn.disabled = true;
-  }
-
-  try {
-    const now = new Date();
-    asset.status = 'READY';
-    asset.lastRepairedAt = now.toISOString();
-    asset.lastRepairedBy = techName;
-    asset.lastRepairedNotes = notes;
-    asset.lastChecked = now.toISOString();
-    asset.lastInspector = techName;
-
-    // บันทึก log เข้า inspectionLogs
-    const logEntry = {
-      id: `REPAIRED_LOG_${Date.now()}`,
-      assetId: assetId,
-      inspector: techName + ' (บันทึกซ่อมเสร็จ)',
-      status: 'READY',
-      details: `ซ่อมแซมเสร็จสิ้น: ${notes}`,
-      notes: `[การซ่อมบำรุง] ${notes}`,
-      photoURL: '',
-      timestampStr: now.toLocaleString('th-TH'),
-      timestampISO: now.toISOString()
-    };
-
-    inspectionLogs.unshift(logEntry);
-    storageService.set('pyh_inspection_logs', inspectionLogs);
-    storageService.set('pyh_assets_data', assetsList);
-
-    if (isFirebaseReady() && db) {
-      if (asset.firestoreId) {
-        await updateDoc(doc(db, "assets", asset.firestoreId), {
-          status: 'READY',
-          lastRepairedAt: serverTimestamp(),
-          lastRepairedBy: techName,
-          lastRepairedNotes: notes,
-          lastChecked: serverTimestamp(),
-          lastInspector: techName
-        });
-      }
-      await addDoc(collection(db, "inspection_logs"), {
-        ...logEntry,
-        timestamp: serverTimestamp()
-      });
-    }
-
-    alert(`🎉 ซ่อมแซมอุปกรณ์ [${assetId}] เสร็จสมบูรณ์แล้ว!\nสถานะอุปกรณ์กลับมาเป็น: ✅ พร้อมใช้งาน`);
-    closeRepairCompleteModal();
-    renderAssetListTable();
-    updateDashboardUI();
-    renderMapPins();
-    renderHistoryTable();
-
-  } catch (err) {
-    alert("เกิดข้อผิดพลาดในการบันทึก: " + err.message);
-  } finally {
-    if (submitBtn) {
-      submitBtn.innerText = "✅ ยืนยันซ่อมเสร็จ & คืนสถานะปกติ";
-      submitBtn.disabled = false;
-    }
-  }
-};
-
-// ==========================================
 // แก้ไขข้อมูลอุปกรณ์ (Edit Asset)
 // ==========================================
-window.openEditAssetModal = function (assetId) {
-  const asset = assetsList.find(a => a.assetId?.toLowerCase() === assetId?.toLowerCase());
-  if (!asset) {
-    alert("ไม่พบข้อมูลอุปกรณ์");
-    return;
-  }
+// Asset Controller ถูกแยกไปที่ ./js/asset-controller.js แล้ว
+initAssetController({
+  getAssetsList: () => assetsList,
+  setAssetsList: (val) => { assetsList = val; },
+  getInspectionLogs: () => inspectionLogs,
+  getCurrentUserRole: () => getVerifiedRole(),
+  getCurrentOfficer: () => currentOfficer,
+  isFirebaseReady,
+  db,
+  doc,
+  updateDoc,
+  deleteDoc,
+  getDocs,
+  collection,
+  serverTimestamp,
+  renderAssetListTable,
+  updateDashboardUI,
+  renderMapPins,
+  renderHistoryTable
+});
+window.openEditAssetModal = openEditAssetModal;
+window.closeEditAssetModal = closeEditAssetModal;
+window.submitEditAsset = submitEditAsset;
+window.openEditInspectionNoteModal = openEditInspectionNoteModal;
+window.closeEditInspectionNoteModal = closeEditInspectionNoteModal;
+window.submitEditInspectionNote = submitEditInspectionNote;
+window.adminDeleteAsset = adminDeleteAsset;
+window.adminRestoreAsset = adminRestoreAsset;
+window.adminHardDeleteAsset = adminHardDeleteAsset;
+window.adminDeleteAllAssets = adminDeleteAllAssets;
 
-  const modal = document.getElementById('edit-asset-modal');
-  const origIdInput = document.getElementById('edit-asset-orig-id');
-  const idInput = document.getElementById('edit-asset-id');
-  const typeSelect = document.getElementById('edit-asset-type');
-  const statusSelect = document.getElementById('edit-asset-status');
-  const bldgSelect = document.getElementById('edit-asset-building');
-  const floorInput = document.getElementById('edit-asset-floor');
-  const locInput = document.getElementById('edit-asset-location');
-
-  if (origIdInput) origIdInput.value = asset.assetId;
-  if (idInput) idInput.value = asset.assetId;
-  if (typeSelect) typeSelect.value = asset.type || 'ถังดับเพลิงสีแดง';
-  if (statusSelect) statusSelect.value = asset.status || 'READY';
-  if (bldgSelect) {
-    if (asset.buildingId && bldgSelect.querySelector(`option[value="${asset.buildingId}"]`)) {
-      bldgSelect.value = asset.buildingId;
-    } else {
-      // ค้นหาจากชื่ออาคาร
-      const opt = Array.from(bldgSelect.options).find(o => o.text.includes(asset.building || '') || (asset.building || '').includes(o.text));
-      if (opt) bldgSelect.value = opt.value;
-    }
-  }
-  if (floorInput) floorInput.value = asset.floor || 1;
-  if (locInput) locInput.value = asset.location || '';
-
-  const modalTitle = document.getElementById('edit-asset-modal-title');
-  if (modalTitle) modalTitle.innerText = `✏️ แก้ไขข้อมูล: ${asset.assetId}`;
-
-  if (modal) modal.style.display = 'flex';
-};
-
-window.closeEditAssetModal = function () {
-  const modal = document.getElementById('edit-asset-modal');
-  if (modal) modal.style.display = 'none';
-};
-
-window.submitEditAsset = async function () {
-  const origAssetId = document.getElementById('edit-asset-orig-id')?.value;
-  const newAssetId = document.getElementById('edit-asset-id')?.value.trim();
-  const type = document.getElementById('edit-asset-type')?.value;
-  const status = document.getElementById('edit-asset-status')?.value;
-  const bldgSelect = document.getElementById('edit-asset-building');
-  const buildingId = bldgSelect?.value;
-  const buildingName = bldgSelect?.options[bldgSelect.selectedIndex]?.text || '';
-  const floor = parseInt(document.getElementById('edit-asset-floor')?.value) || 1;
-  const location = document.getElementById('edit-asset-location')?.value.trim();
-  const submitBtn = document.getElementById('edit-asset-submit-btn');
-
-  if (!newAssetId || !location) {
-    alert("กรุณากรอกรหัสอุปกรณ์และตำแหน่งติดตั้งให้ครบถ้วน");
-    return;
-  }
-
-  // หากเปลี่ยนรหัส ตรวจสอบว่าไม่ไปซ้ำกับตัวอื่น
-  if (newAssetId.toUpperCase() !== origAssetId.toUpperCase()) {
-    const isDuplicate = assetsList.some(a =>
-      a.assetId?.toUpperCase() === newAssetId.toUpperCase() &&
-      a.assetId?.toUpperCase() !== origAssetId.toUpperCase()
-    );
-    if (isDuplicate) {
-      alert(`⚠️ รหัสอุปกรณ์ "${newAssetId}" มีอยู่ในระบบแล้ว กรุณาใช้รหัสอื่น`);
-      return;
-    }
-  }
-
-  const assetIndex = assetsList.findIndex(a => a.assetId?.toLowerCase() === origAssetId?.toLowerCase());
-  if (assetIndex === -1) {
-    alert("ไม่พบข้อมูลอุปกรณ์เดิมในระบบ");
-    return;
-  }
-
-  const asset = assetsList[assetIndex];
-
-  try {
-    if (submitBtn) {
-      submitBtn.innerText = "⏳ กำลังบันทึก...";
-      submitBtn.disabled = true;
-    }
-
-    const oldAssetId = asset.assetId;
-    const oldBuildingId = asset.buildingId;
-
-    // อัปเดตข้อมูลใน object
-    asset.assetId = newAssetId;
-    asset.type = type;
-    asset.status = status;
-    asset.building = buildingName;
-    asset.buildingId = buildingId;
-    asset.floor = floor;
-    asset.location = location;
-    asset.updatedAt = new Date().toISOString();
-
-    // บันทึกลง LocalStorage
-    storageService.set('pyh_assets_data', assetsList);
-
-    // หากมีการเปลี่ยนรหัสอุปกรณ์ ให้อัปเดตรหัสในประวัติการตรวจ (inspectionLogs) ด้วย เพื่อไม่ให้ประวัติหลุด
-    if (oldAssetId.toUpperCase() !== newAssetId.toUpperCase()) {
-      inspectionLogs.forEach(l => {
-        if (l.assetId?.toLowerCase() === oldAssetId.toLowerCase()) {
-          l.assetId = newAssetId;
-        }
-      });
-      storageService.set('pyh_inspection_logs', inspectionLogs);
-    }
-
-    // ซิงค์ Cloud Database (Firestore) หากเปิดใช้งานอยู่
-    if (isFirebaseReady() && db) {
-      try {
-        if (asset.firestoreId) {
-          await updateDoc(doc(db, "assets", asset.firestoreId), {
-            assetId: newAssetId,
-            type,
-            status,
-            building: buildingName,
-            buildingId,
-            floor,
-            location,
-            updatedAt: serverTimestamp()
-          });
-        }
-      } catch (cloudErr) {
-        console.warn("Firestore update error in submitEditAsset:", cloudErr);
-      }
-    }
-
-    alert(`💾 แก้ไขข้อมูลอุปกรณ์ [${newAssetId}] เรียบร้อยแล้ว`);
-    closeEditAssetModal();
-
-    // อัปเดต UI ทั่วทั้งระบบ
-    renderAssetListTable();
-    updateDashboardUI();
-    renderMapPins();
-    if (typeof window.renderRegisterExistingMarkers === 'function') {
-      window.renderRegisterExistingMarkers();
-    }
-    renderHistoryTable();
-
-  } catch (err) {
-    alert("เกิดข้อผิดพลาดในการบันทึก: " + err.message);
-  } finally {
-    if (submitBtn) {
-      submitBtn.innerText = "💾 บันทึกการแก้ไข";
-      submitBtn.disabled = false;
-    }
-  }
-};
-
-// ==========================================
-// แก้ไขหมายเหตุการตรวจเช็ก (Edit Inspection Note)
-// ==========================================
-window.openEditInspectionNoteModal = function (logId) {
-  if (currentUserRole === 'guest') {
-    alert("🔒 โหมดผู้เยี่ยมชม (Guest) ดูข้อมูลได้อย่างเดียวเท่านั้น\nกรุณาเข้าสู่ระบบด้วยบัญชีเจ้าหน้าที่เพื่อดำเนินการนี้");
-    return;
-  }
-  const log = inspectionLogs.find(l => l.id === logId);
-  if (!log) {
-    alert("ไม่พบข้อมูลบันทึกการตรวจเช็กนี้");
-    return;
-  }
-
-  const modal = document.getElementById('edit-inspection-note-modal');
-  const logIdInput = document.getElementById('edit-note-log-id');
-  const assetIdInput = document.getElementById('edit-note-asset-id');
-  const displayAssetId = document.getElementById('edit-note-display-asset-id');
-  const displayTime = document.getElementById('edit-note-display-time');
-  const displayInspector = document.getElementById('edit-note-display-inspector');
-  const noteTextarea = document.getElementById('edit-note-textarea');
-
-  if (logIdInput) logIdInput.value = log.id;
-  if (assetIdInput) assetIdInput.value = log.assetId || '';
-  if (displayAssetId) displayAssetId.textContent = log.assetId || '-';
-  if (displayTime) displayTime.textContent = log.timestampStr || log.timestampISO || '-';
-  if (displayInspector) displayInspector.textContent = log.inspector || '-';
-  if (noteTextarea) noteTextarea.value = (log.notes && log.notes !== '-') ? log.notes : '';
-
-  if (modal) modal.style.display = 'flex';
-};
-
-window.closeEditInspectionNoteModal = function () {
-  const modal = document.getElementById('edit-inspection-note-modal');
-  if (modal) modal.style.display = 'none';
-};
-
-window.submitEditInspectionNote = async function () {
-  const logId = document.getElementById('edit-note-log-id')?.value;
-  const assetId = document.getElementById('edit-note-asset-id')?.value;
-  const newNote = document.getElementById('edit-note-textarea')?.value.trim();
-  const submitBtn = document.getElementById('edit-note-submit-btn');
-
-  if (!logId) {
-    alert("ไม่พบรหัสบันทึกการตรวจ");
-    return;
-  }
-
-  const logIndex = inspectionLogs.findIndex(l => l.id === logId);
-  if (logIndex === -1) {
-    alert("ไม่พบบันทึกการตรวจในระบบ");
-    return;
-  }
-
-  if (submitBtn) {
-    submitBtn.innerText = "⏳ กำลังบันทึก...";
-    submitBtn.disabled = true;
-  }
-
-  try {
-    const updatedNote = newNote || "-";
-    // อัปเดตใน Local State
-    inspectionLogs[logIndex].notes = updatedNote;
-    storageService.set('pyh_inspection_logs', inspectionLogs);
-
-    // อัปเดตใน Firebase Cloud Firestore
-    if (isFirebaseReady() && db) {
-      try {
-        const logDocRef = doc(db, "inspection_logs", logId);
-        await updateDoc(logDocRef, {
-          notes: updatedNote
-        });
-        console.log(`🔥 Updated notes for inspection log [${logId}] in Firestore`);
-
-        // หากบันทึกนี้เป็นผลตรวจล่าสุดของอุปกรณ์ ให้อัปเดตหมายเหตุใน assets ด้วย (ถ้ามีฟิลด์)
-        const assetIndex = assetsList.findIndex(a => a.assetId?.toLowerCase() === assetId?.toLowerCase());
-        if (assetIndex !== -1 && assetsList[assetIndex].firestoreId) {
-          await updateDoc(doc(db, "assets", assetsList[assetIndex].firestoreId), {
-            lastNotes: updatedNote
-          });
-        }
-      } catch (cloudErr) {
-        console.warn("Firestore update error in submitEditInspectionNote:", cloudErr);
-      }
-    }
-
-    alert(`💾 แก้ไขหมายเหตุการตรวจเช็กเรียบร้อยแล้ว`);
-    closeEditInspectionNoteModal();
-    renderHistoryTable();
-
-  } catch (err) {
-    alert("เกิดข้อผิดพลาดในการบันทึก: " + err.message);
-  } finally {
-    if (submitBtn) {
-      submitBtn.innerText = "💾 บันทึกหมายเหตุ";
-      submitBtn.disabled = false;
-    }
-  }
-};
-
-// ==========================================
-// สิทธิ์ Admin: ลบอุปกรณ์ (Admin Delete Asset)
-// ==========================================
-window.adminDeleteAsset = async function (assetId) {
-  if (currentUserRole !== 'admin') {
-    alert("❌ คุณไม่มีสิทธิ์เข้าถึงฟังก์ชันนี้ (สำหรับแอดมินเท่านั้น)");
-    return;
-  }
-
-  const assetIndex = assetsList.findIndex(a => a.assetId?.toLowerCase() === assetId?.toLowerCase());
-  if (assetIndex === -1) {
-    alert("ไม่พบข้อมูลอุปกรณ์");
-    return;
-  }
-
-  const asset = assetsList[assetIndex];
-  const confirmMsg = `⚠️ ยืนยันการลบอุปกรณ์ [${asset.assetId}] หรือไม่?\n\n• ประเภท: ${asset.type || '-'}\n• อาคาร/จุดติดตั้ง: ${asset.building || ''} (${asset.location || '-'})\n\nการลบนี้จะลบออกจากระบบและ Cloud Database ทันที`;
-  if (!confirm(confirmMsg)) return;
-
-  try {
-    // ลบจาก Firestore หากเชื่อมต่ออยู่
-    if (isFirebaseReady() && db && asset.firestoreId) {
-      try {
-        await deleteDoc(doc(db, "assets", asset.firestoreId));
-      } catch (err) {
-        console.warn("Firestore deleteDoc error:", err);
-      }
-    }
-
-    // ลบจาก Local Array
-    assetsList.splice(assetIndex, 1);
-    storageService.set('pyh_assets_data', assetsList);
-
-    alert(`🗑️ ลบอุปกรณ์ [${assetId}] ออกจากระบบเรียบร้อยแล้ว`);
-    renderAssetListTable();
-    updateDashboardUI();
-    renderMapPins();
-  } catch (e) {
-    alert("เกิดข้อผิดพลาดในการลบอุปกรณ์: " + e.message);
-  }
-};
-
-// ==========================================
-// สิทธิ์ Admin: ลบอุปกรณ์ทั้งหมด (Admin Delete All Assets)
-// ==========================================
-window.adminDeleteAllAssets = async function () {
-  if (currentUserRole !== 'admin') {
-    alert("❌ คุณไม่มีสิทธิ์เข้าถึงฟังก์ชันนี้ (สำหรับแอดมินเท่านั้น)");
-    return;
-  }
-
-  const currentCount = assetsList.length;
-  if (currentCount === 0) {
-    alert("⚠️ ขณะนี้ไม่มีรายการอุปกรณ์ในระบบ");
-    return;
-  }
-
-  const confirmFirst = confirm(`🚨 คำเตือนสำคัญมาก! (ลบอุปกรณ์ทั้งหมด)\n\nคุณกำลังจะลบอุปกรณ์ทั้งหมด ${currentCount} จุด ออกจากระบบและฐานข้อมูล Cloud อย่างถาวร!\n\nคุณแน่ใจหรือไม่ว่าต้องการดำเนินการต่อ?`);
-  if (!confirmFirst) return;
-
-  const confirmText = prompt(`⚠️ เพื่อยืนยันการลบอุปกรณ์ทั้งหมด ${currentCount} จุด\nกรุณาพิมพ์คำว่า "DELETE ALL" หรือ "ลบทั้งหมด" ในช่องด้านล่าง:`);
-  if (confirmText !== 'DELETE ALL' && confirmText !== 'ลบทั้งหมด') {
-    alert("❌ การยืนยันไม่ถูกต้อง ยกเลิกคำสั่งลบอุปกรณ์ทั้งหมดแล้ว");
-    return;
-  }
-
-  try {
-    let cloudDeleted = 0;
-
-    // 1. ลบข้อมูลจาก Firestore Cloud
-    if (isFirebaseReady() && db) {
-      const snap = await getDocs(collection(db, "assets"));
-      for (const docSnap of snap.docs) {
-        try {
-          await deleteDoc(doc(db, "assets", docSnap.id));
-          cloudDeleted++;
-        } catch (err) {
-          console.warn("Error deleting cloud asset doc:", docSnap.id, err);
-        }
-      }
-    }
-
-    // 2. เคลียร์ข้อมูลอุปกรณ์ใน LocalStorage และ Array
-    assetsList = [];
-    storageService.set('pyh_assets_data', []);
-
-    // 3. อัปเดต UI ทั้งระบบ
-    updateDashboardUI();
-    renderMapPins();
-    if (typeof renderAssetListTable === 'function') renderAssetListTable();
-    if (typeof autoSuggestRegisterId === 'function') autoSuggestRegisterId();
-
-    alert(`🗑️ ดำเนินการลบอุปกรณ์ทั้งหมดเรียบร้อยแล้ว!\n- ลบออกจากเครื่อง: ${currentCount} จุด\n- ลบออกจาก Firestore Cloud: ${cloudDeleted} รายการ\n\n(หากต้องการข้อมูลเริ่มต้นกลับมา สามารถกด 'นำเข้าข้อมูลสู่ระบบใหม่' หรือ 'โหลดข้อมูลเริ่มต้น' ได้เสมอ)`);
-  } catch (err) {
-    alert("❌ เกิดข้อผิดพลาดในการลบอุปกรณ์ทั้งหมด: " + err.message);
-  }
-};
-
-// ฟังก์ชันเปิดดูประวัติการตรวจเฉพาะอุปกรณ์ชิ้นนี้ (Public Tag & History)
 let _currentModalAssetId = null;
+
 window.showAssetHistoryModal = function (assetId) {
   const asset = assetsList.find(a => a.assetId?.toLowerCase() === assetId?.toLowerCase());
   const modal = document.getElementById('asset-history-modal');
@@ -2867,13 +1859,19 @@ window.showAssetHistoryModal = function (assetId) {
 
   // อัปเดตสถานะปัจจุบัน
   if (statusBadge && asset) {
-    if (asset.status === 'READY') {
+    if (!isAssetActive(asset)) {
+      statusBadge.innerHTML = '<span style="color:#475569;">🗄️ ยกเลิกใช้งาน / จำหน่ายออก (DECOMMISSIONED)</span>';
+    } else if (asset.status === 'READY') {
       statusBadge.innerHTML = '<span style="color:#16a34a;">🟢 ปกติ พร้อมใช้งาน (READY)</span>';
     } else if (asset.status === 'REPAIRING') {
       statusBadge.innerHTML = '<span style="color:#d97706;">🔧 อยู่ระหว่างส่งซ่อม (REPAIRING)</span>';
     } else {
       statusBadge.innerHTML = '<span style="color:#dc2626;">⚠️ พบปัญหา ชำรุด (ISSUE)</span>';
     }
+  }
+  const modalInspectBtn = document.getElementById('asset-modal-inspect-btn');
+  if (modalInspectBtn) {
+    modalInspectBtn.style.display = (asset && !isAssetActive(asset)) ? 'none' : 'flex';
   }
 
   if (lastCheckEl) {
@@ -2900,12 +1898,12 @@ window.showAssetHistoryModal = function (assetId) {
       const isPass = log.status === 'READY';
       return `
         <tr>
-          <td style="text-align:center; color:#94a3b8; font-size:0.8rem;">${i + 1}</td>
-          <td style="font-size:0.82rem; white-space:nowrap;">${log.timestampStr || log.timestampISO || '-'}</td>
-          <td style="font-size:0.82rem;">${log.inspector || '-'}</td>
-          <td><span class="badge ${isPass ? 'badge-ready' : 'badge-issue'}">${isPass ? '✅ ปกติ' : '⚠️ ชำรุด'}</span></td>
-          <td>${log.photoURL ? `<a href="${log.photoURL}" target="_blank"><img class="img-thumb" src="${log.photoURL}" alt="หลักฐาน"></a>` : '-'}</td>
-          <td style="font-size:0.82rem;">${log.notes || '-'}</td>
+          <td data-label="#" style="text-align:center; color:#94a3b8; font-size:0.8rem;">${i + 1}</td>
+          <td data-label="วัน-เวลา" style="font-size:0.82rem; white-space:nowrap;">${log.timestampStr || log.timestampISO || '-'}</td>
+          <td data-label="ผู้ตรวจเช็ก" style="font-size:0.82rem;">${log.inspector || '-'}</td>
+          <td data-label="ผลตรวจ"><span class="badge ${isPass ? 'badge-ready' : 'badge-issue'}">${isPass ? '✅ ปกติ' : '⚠️ ชำรุด'}</span></td>
+          <td data-label="หลักฐาน">${log.photoURL ? `<a href="${log.photoURL}" target="_blank"><img class="img-thumb" src="${log.photoURL}" alt="หลักฐาน"></a>` : '-'}</td>
+          <td data-label="หมายเหตุ" style="font-size:0.82rem;">${log.notes || '-'}</td>
         </tr>
       `;
     }).join('');
@@ -2930,342 +1928,13 @@ window.closeAssetHistoryModal = function () {
   if (modal) modal.style.display = 'none';
 };
 
-window.showQRModal = function (assetId) {
-  const asset = assetsList.find(a => a.assetId === assetId);
-  if (!asset) return;
-  _qrModalAsset = asset;
-
-  const modal = document.getElementById('qr-modal');
-  const title = document.getElementById('qr-modal-title');
-  const canvas = document.getElementById('qr-modal-canvas');
-  const label = document.getElementById('qr-modal-label');
-
-  title.textContent = `QR Code — ${asset.assetId}`;
-  label.innerHTML = `<b>${asset.assetId}</b><br>${asset.type || ''}<br>${asset.building || ''} ${asset.location ? '— ' + asset.location : ''}`;
-  canvas.innerHTML = '';
-
-  new QRCode(canvas, {
-    text: getAssetDirectUrl(asset.assetId),
-    width: 200,
-    height: 200,
-    colorDark: '#000000',
-    colorLight: '#ffffff'
-  });
-
-  // ซ่อนปุ่มพิมพ์และบันทึกภาพสำหรับ Guest
-  const isGuest = (!currentUserRole || currentUserRole === 'guest');
-  const printBtn = document.getElementById('qr-modal-print-btn');
-  const downloadBtn = document.getElementById('qr-modal-download-btn');
-  if (printBtn) printBtn.style.display = isGuest ? 'none' : 'inline-block';
-  if (downloadBtn) downloadBtn.style.display = isGuest ? 'none' : 'inline-block';
-
-  modal.style.display = 'flex';
-};
-
-window.closeQRModal = function () {
-  document.getElementById('qr-modal').style.display = 'none';
-  _qrModalAsset = null;
-};
-
-window.downloadQR = async function () {
-  if (!_qrModalAsset) return;
-  const cardEl = document.getElementById('qr-tag-card-preview');
-  
-  // หากมี html2canvas ให้จับภาพทั้งป้ายสติ๊กเกอร์ (Sticker Tag Card)
-  if (typeof window.html2canvas === 'function' && cardEl) {
-    try {
-      const origCanvasInTag = cardEl.querySelector('#qr-modal-canvas canvas');
-      const origImgInTag = cardEl.querySelector('#qr-modal-canvas img');
-      // ซ่อน duplicate canvas ให้เหลือเฉพาะรูป img เพื่อความคมชัด
-      if (origCanvasInTag && origImgInTag) {
-        origCanvasInTag.style.display = 'none';
-      }
-      const renderedCanvas = await window.html2canvas(cardEl, {
-        scale: 2, // ความคมชัดสูง 2 เท่า
-        useCORS: true,
-        backgroundColor: '#ffffff'
-      });
-      if (origCanvasInTag && origImgInTag) {
-        origCanvasInTag.style.display = '';
-      }
-      const link = document.createElement('a');
-      link.download = `TAG-${_qrModalAsset.assetId}.png`;
-      link.href = renderedCanvas.toDataURL('image/png');
-      link.click();
-      return;
-    } catch (err) {
-      console.warn('html2canvas capture failed, fallback to raw QR code image', err);
-    }
-  }
-
-  // Fallback กรณีไม่มี html2canvas
-  const canvas = document.querySelector('#qr-modal-canvas canvas') || document.querySelector('#qr-modal-canvas img');
-  if (!canvas) return;
-  const link = document.createElement('a');
-  link.download = `QR-${_qrModalAsset.assetId}.png`;
-  link.href = (canvas.tagName.toLowerCase() === 'img') ? canvas.src : canvas.toDataURL('image/png');
-  link.click();
-};
-
-window.printQRModal = function () {
-  if (!requireLogin('สั่งพิมพ์ QR Code')) return;
-  const canvas = document.querySelector('#qr-modal-canvas canvas');
-  const imgEl = document.querySelector('#qr-modal-canvas img');
-  if ((!canvas && !imgEl) || !_qrModalAsset) return;
-  const a = _qrModalAsset;
-  const qrDataUrl = canvas ? canvas.toDataURL() : (imgEl ? imgEl.src : '');
-
-  const win = window.open('', '_blank');
-  win.document.write(`
-    <!DOCTYPE html>
-    <html><head><meta charset="UTF-8"><title>SAFETY TAG - ${a.assetId}</title>
-    <style>
-      @page {
-        size: auto;
-        margin: 4mm;
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        padding: 4px;
-        font-family: 'Sarabun', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        display: flex;
-        justify-content: flex-start;
-        align-items: flex-start;
-        background: #fff;
-      }
-      .sticker-tag {
-        width: 80mm;
-        border: 2px solid #0f172a;
-        border-radius: 6px;
-        padding: 8px 10px;
-        text-align: center;
-        background: #fff;
-        page-break-inside: avoid;
-      }
-      .tag-header {
-        border-bottom: 2px solid #004d40;
-        padding-bottom: 4px;
-        margin-bottom: 6px;
-      }
-      .tag-title {
-        font-size: 13px;
-        font-weight: 700;
-        color: #004d40;
-        line-height: 1.2;
-      }
-      .tag-sub {
-        font-size: 10px;
-        color: #475569;
-        font-weight: 600;
-      }
-      .tag-qr {
-        margin: 6px auto;
-        display: flex;
-        justify-content: center;
-        align-items: center;
-      }
-      .tag-qr img {
-        width: 130px;
-        height: 130px;
-        display: block;
-      }
-      .tag-id {
-        font-size: 15px;
-        font-weight: 800;
-        color: #0f172a;
-        margin: 4px 0 2px;
-        letter-spacing: 0.5px;
-      }
-      .tag-type {
-        font-size: 11px;
-        font-weight: 600;
-        color: #004d40;
-        margin-bottom: 2px;
-      }
-      .tag-loc {
-        font-size: 10px;
-        color: #334155;
-        line-height: 1.3;
-      }
-      .tag-footer {
-        border-top: 1px dashed #94a3b8;
-        margin-top: 6px;
-        padding-top: 4px;
-        font-size: 9px;
-        color: #64748b;
-      }
-      @media print {
-        body { padding: 0; }
-        .sticker-tag { box-shadow: none; }
-      }
-    </style></head><body>
-      <div class="sticker-tag">
-        <div class="tag-header">
-          <div class="tag-title">🏥 โรงพยาบาลพยุหะคีรี</div>
-          <div class="tag-sub">FIRE & SAFETY INSPECTION TAG</div>
-        </div>
-        <div class="tag-qr">
-          <img src="${qrDataUrl}">
-        </div>
-        <div class="tag-id">${a.assetId}</div>
-        <div class="tag-type">${a.type || 'อุปกรณ์ความปลอดภัย'}</div>
-        <div class="tag-loc">${a.building || ''} ${a.location ? '— ' + a.location : ''}</div>
-        <div class="tag-footer">📷 สแกนผ่าน LINE / กล้องมือถือ เพื่อตรวจ & ดูประวัติ</div>
-      </div>
-      <script>
-        window.onload = () => {
-          setTimeout(() => {
-            window.print();
-            window.close();
-          }, 300);
-        };
-      <\/script>
-    </body></html>`);
-  win.document.close();
-};
-
-window.printAllQR = function () {
-  if (!requireLogin('สั่งพิมพ์ QR Code')) return;
-  const keyword = (document.getElementById('asset-search')?.value || '').toLowerCase();
-  const filtered = assetsList.filter(a =>
-    !keyword ||
-    a.assetId?.toLowerCase().includes(keyword) ||
-    a.type?.toLowerCase().includes(keyword) ||
-    a.location?.toLowerCase().includes(keyword)
-  );
-  if (filtered.length === 0) { alert('ไม่พบอุปกรณ์ในรายการ'); return; }
-
-  const win = window.open('', '_blank');
-  const items = filtered.map(a => `
-    <div class="qr-item">
-      <div class="tag-header">
-        <div class="tag-title">🏥 รพ.พยุหะคีรี</div>
-        <div class="tag-sub">SAFETY TAG</div>
-      </div>
-      <div class="qr-canvas-holder" id="qr-${a.assetId.replace(/[^a-zA-Z0-9]/g, '-')}"></div>
-      <b class="tag-id">${a.assetId}</b>
-      <div class="tag-type">${a.type || ''}</div>
-      <div class="tag-loc">${a.building || ''} ${a.location ? '— ' + a.location : ''}</div>
-      <div class="tag-footer">📷 สแกนผ่าน LINE / กล้อง เพื่อตรวจ</div>
-    </div>`).join('');
-
-  win.document.write(`
-    <!DOCTYPE html>
-    <html><head><meta charset="UTF-8"><title>SAFETY TAGS ทั้งหมด (${filtered.length} รายการ)</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>
-    <style>
-      @page {
-        size: A4;
-        margin: 8mm;
-      }
-      * { box-sizing: border-box; }
-      body {
-        font-family: 'Sarabun', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        margin: 0;
-        padding: 4px;
-        background: #fff;
-      }
-      .grid {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        justify-content: flex-start;
-      }
-      .qr-item {
-        border: 1.5px solid #0f172a;
-        border-radius: 6px;
-        padding: 6px;
-        text-align: center;
-        width: 175px;
-        font-size: 0.72rem;
-        break-inside: avoid;
-        background: #fff;
-      }
-      .tag-header {
-        border-bottom: 1.5px solid #004d40;
-        padding-bottom: 2px;
-        margin-bottom: 4px;
-      }
-      .tag-title {
-        font-size: 11px;
-        font-weight: 700;
-        color: #004d40;
-        line-height: 1.2;
-      }
-      .tag-sub {
-        font-size: 8px;
-        color: #64748b;
-        font-weight: 600;
-      }
-      /* ซ่อน Canvas ที่ duplicate จาก qrcodejs ให้แสดงเฉพาะภาพ img */
-      .qr-canvas-holder canvas {
-        display: none !important;
-      }
-      .qr-canvas-holder img {
-        margin: 4px auto !important;
-        display: block !important;
-        width: 100px !important;
-        height: 100px !important;
-      }
-      .tag-id {
-        font-size: 12px;
-        font-weight: 800;
-        display: block;
-        margin: 4px 0 1px;
-        color: #0f172a;
-      }
-      .tag-type {
-        font-size: 9.5px;
-        font-weight: 600;
-        color: #004d40;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .tag-loc {
-        font-size: 8.5px;
-        color: #475569;
-        line-height: 1.2;
-        height: 22px;
-        overflow: hidden;
-      }
-      .tag-footer {
-        border-top: 1px dashed #cbd5e1;
-        margin-top: 4px;
-        padding-top: 3px;
-        font-size: 7.5px;
-        color: #64748b;
-      }
-      @media print {
-        body { margin: 0; padding: 0; }
-        .grid { gap: 6px; }
-      }
-    </style></head>
-    <body>
-      <div class="grid">${items}</div>
-      <script>
-        const assets = ${JSON.stringify(filtered)};
-        const baseUrl = ${JSON.stringify(getAssetDirectUrl('__ID__'))};
-        assets.forEach(a => {
-          const el = document.getElementById('qr-' + a.assetId.replace(/[^a-zA-Z0-9]/g,'-'));
-          const directUrl = baseUrl.replace('__ID__', encodeURIComponent(a.assetId));
-          if (el) {
-            new QRCode(el, {
-              text: directUrl,
-              width: 100,
-              height: 100,
-              correctLevel: QRCode.CorrectLevel.M
-            });
-          }
-        });
-        setTimeout(() => {
-          window.print();
-        }, 1200);
-      <\/script>
-    </body></html>`);
-  win.document.close();
-};
+// QR Code & Print Tag Controller ถูกแยกไปที่ ./js/qr-controller.js แล้ว
+initQrController({ getAssetsList: () => assetsList });
+window.showQRModal = showQRModal;
+window.closeQRModal = closeQRModal;
+window.downloadQR = downloadQR;
+window.printQRModal = printQRModal;
+window.printAllQR = printAllQR;
 
 // เรียก render เมื่อเข้า tab history
 const _origSwitchTab = window.switchTab;
@@ -3293,49 +1962,13 @@ window.syncAllAssetsToFirestore = async function () {
       count++;
     }
 
-    // 2. อัปโหลดผู้ใช้เริ่มต้น
-    const defaultUsers = [
-      {
-        name: "ผู้ดูแลระบบไอทีและอาคาร",
-        dept: "ศูนย์สารสนเทศและเทคโนโลยี รพ.พยุหะคีรี",
-        email: "admin@pyuhahospital.go.th",
-        password: "Admin@Pyuha2026!",
-        role: "admin",
-        verified: true,
-        createdAt: new Date().toISOString()
-      },
-      {
-        name: "นายสุวิทย์ พวงสมบัติ",
-        dept: "นายช่างเทคนิค",
-        email: "suwit@pyuhahospital.go.th",
-        password: "Suwit@2026!",
-        role: "inspector",
-        verified: true,
-        createdAt: new Date().toISOString()
-      },
-      {
-        name: "นายคมสันต์ ศรีสิงห์",
-        dept: "นักเทคนิคการแพทย์ปฏิบัติการ รักษาราชการแทน <br>หัวหน้าฝ่ายบริหารทั่วไป",
-        email: "komsan@pyuhahospital.go.th",
-        password: "Komsan@2026!",
-        role: "chef_inspector",
-        verified: true,
-        createdAt: new Date().toISOString()
-      },
-      {
-        name: "นางสาวศิริพรรณ ชมพูภู่",
-        dept: "ผู้อำนวยการโรงพยาบาลพยุหะคีรี",
-        email: "director@pyuhahospital.go.th",
-        password: "Director@2026!",
-        role: "executive",
-        verified: true,
-        createdAt: new Date().toISOString()
-      }
-    ];
-
-    for (const u of defaultUsers) {
-      const docId = u.email.replace(/[^a-zA-Z0-9]/g, '_');
-      await setDoc(doc(db, "system_users", docId), u);
+    // 2. อัปโหลดผู้ใช้เริ่มต้นจาก DEFAULT_SYSTEM_USERS (Single Source of Truth)
+    for (const u of DEFAULT_SYSTEM_USERS) {
+      const docId = sanitizeEmailToDocId(u.email);
+      await setDoc(doc(db, "system_users", docId), {
+        ...u,
+        createdAt: u.createdAt || new Date().toISOString()
+      });
     }
 
     alert(`✅ อัปโหลดข้อมูลสำเร็จเรียบร้อย!\n- อุปกรณ์ขึ้น Firestore: ${count} จุด\n- บัญชีผู้ใช้งานระบบ: 4 บัญชี\n\nสามารถเปิดดูใน Firebase Console ได้ทันที`);
@@ -3403,11 +2036,19 @@ window.cleanDuplicateAssetsFromCloud = async function () {
 
 window.exportSystemData = function () {
   try {
+    const activeCount = assetsList.filter(isAssetActive).length;
     const backupData = {
+      schemaVersion: DATA_SCHEMA_VERSION,
       hospital: "โรงพยาบาลพยุหะคีรี",
       system: "Phayuha Hospital Safety",
       exportedAt: new Date().toISOString(),
-      assets: assetsList,
+      summary: {
+        totalRecords: assetsList.length,
+        activeAssets: activeCount,
+        decommissionedAssets: assetsList.length - activeCount,
+        totalLogs: inspectionLogs.length
+      },
+      assets: assetsList.map(a => normalizeAssetRecord(a)).filter(Boolean),
       inspection_logs: inspectionLogs
     };
 
@@ -3431,18 +2072,19 @@ window.importSystemData = function (event) {
   const reader = new FileReader();
   reader.onload = async function (e) {
     try {
-      const data = JSON.parse(e.target.result);
-      if (!data.assets) throw new Error("รูปแบบไฟล์ JSON ไม่ถูกต้อง");
+      const rawData = JSON.parse(e.target.result);
+      const migrated = migrateBackupPayload(rawData);
+      const versionNote = migrated.migratedFrom !== migrated.schemaVersion
+        ? `(อัปเกรดโครงสร้างอัตโนมัติจาก v${migrated.migratedFrom} → v${migrated.schemaVersion})`
+        : `(Schema v${migrated.schemaVersion})`;
 
-      if (!confirm(`พบข้อมูลอุปกรณ์ ${data.assets.length} จุด ยืนยันการนำเข้าข้อมูลหรือไม่?`)) return;
+      if (!confirm(`พบข้อมูลอุปกรณ์ ${migrated.assets.length} รายการ และประวัติการตรวจ ${migrated.inspection_logs.length} รายการ \n${versionNote}\n\nยืนยันการนำเข้าข้อมูลหรือไม่?`)) return;
 
-      assetsList = deduplicateAssets(data.assets);
+      assetsList = deduplicateAssets(migrated.assets);
       storageService.set('pyh_assets_data', assetsList);
 
-      if (data.inspection_logs) {
-        inspectionLogs = data.inspection_logs;
-        storageService.set('pyh_inspection_logs', inspectionLogs);
-      }
+      inspectionLogs = migrated.inspection_logs;
+      storageService.set('pyh_inspection_logs', inspectionLogs);
 
       // หากมี Firebase พร้อม ให้บันทึกลง Cloud
       if (isFirebaseReady() && db) {
@@ -3465,453 +2107,41 @@ window.importSystemData = function (event) {
 };
 
 // ==========================================
-// 9. ระบบจัดการผู้ใช้และระดับสิทธิ์ (RBAC) — ดึงจาก Firestore
+// 9. ระบบจัดการผู้ใช้และระดับสิทธิ์ (RBAC) — แยกไปที่ ./js/user-controller.js แล้ว
 // ==========================================
-
-const DEFAULT_SYSTEM_USERS = [
-  {
-    name: "ผู้ดูแลระบบไอทีและอาคาร",
-    dept: "ศูนย์สารสนเทศและเทคโนโลยี รพ.พยุหะคีรี",
-    email: "admin@pyuhahospital.go.th",
-    password: "Admin@Pyuha2026!",
-    role: "admin",
-    verified: true,
-    createdAt: "2026-01-01T00:00:00.000Z"
-  },
-  {
-    name: "นายสุวิทย์ พวงสมบัติ",
-    dept: "นายช่างเทคนิค",
-    email: "suwit@pyuhahospital.go.th",
-    password: "Suwit@2026!",
-    role: "inspector",
-    verified: true,
-    createdAt: "2026-01-01T00:00:00.000Z"
-  },
-  {
-    name: "นายคมสันต์ ศรีสิงห์",
-    dept: "นักเทคนิคการแพทย์ปฏิบัติการ รักษาราชการแทน <br>หัวหน้าฝ่ายบริหารทั่วไป",
-    email: "komsan@pyuhahospital.go.th",
-    password: "Komsan@2026!",
-    role: "chef_inspector",
-    verified: true,
-    createdAt: "2026-01-01T00:00:00.000Z"
-  },
-  {
-    name: "นางสาวศิริพรรณ ชมพูภู่",
-    dept: "ผู้อำนวยการโรงพยาบาลพยุหะคีรี",
-    email: "director@pyuhahospital.go.th",
-    password: "Director@2026!",
-    role: "executive",
-    verified: true,
-    createdAt: "2026-01-01T00:00:00.000Z"
-  }
-];
-
-// cache users ที่โหลดมาจาก Firestore ไว้ใน memory (เริ่มต้นด้วยผู้ใช้มาตรฐาน 4 ท่าน)
-let _cachedUsers = [...DEFAULT_SYSTEM_USERS];
-
-// โหลด users จาก Firestore (เรียกครั้งแรก หรือเมื่อต้องการ refresh)
-async function loadUsersFromFirestore() {
-  if (!isFirebaseReady() || !db) return _cachedUsers;
-  try {
-    const snapshot = await getDocs(collection(db, "system_users"));
-    const users = [];
-    snapshot.forEach(d => users.push({ id: d.id, ...d.data() }));
-    if (users.length > 0) {
-      _cachedUsers = users;
-    }
-    return _cachedUsers;
-  } catch (e) {
-    console.warn("Cannot load users from Firestore:", e.message);
-    return _cachedUsers;
-  }
-}
-
-// ดึง users (จาก cache ถ้ามีแล้ว, ถ้าไม่มีให้ return DEFAULT_SYSTEM_USERS และโหลด async)
-function getStoredUsers() {
-  if (_cachedUsers && _cachedUsers.length > 0) return _cachedUsers;
-  loadUsersFromFirestore().then(users => { _cachedUsers = users; });
-  return DEFAULT_SYSTEM_USERS;
-}
-
-// บันทึก users กลับขึ้น Firestore
-async function saveStoredUsers(users) {
-  _cachedUsers = users; // อัปเดต cache ทันที
-  if (!isFirebaseReady() || !db) return;
-  // เขียนทีละ doc ด้วย email เป็น ID
-  for (const u of users) {
-    try {
-      const docId = u.email.replace(/[^a-zA-Z0-9]/g, '_');
-      await setDoc(doc(db, "system_users", docId), u);
-    } catch (e) {
-      console.warn("Failed to save user to Firestore:", e.message);
-    }
-  }
-}
-
-
-window.openAuthModal = function () {
-  const modal = document.getElementById('auth-modal');
-  if (modal) modal.classList.remove('hidden');
-};
-
-window.closeAuthModal = function () {
-  const modal = document.getElementById('auth-modal');
-  if (modal) modal.classList.add('hidden');
-};
-
-window.toggleAuthMode = function (mode) {
-  const loginSec = document.getElementById('login-section');
-  const regSec = document.getElementById('register-section');
-  const tabLogin = document.getElementById('tab-btn-login');
-  const tabRegister = document.getElementById('tab-btn-register');
-
-  if (mode === 'register') {
-    if (loginSec) loginSec.classList.add('hidden');
-    if (regSec) regSec.classList.remove('hidden');
-    if (tabLogin) tabLogin.classList.remove('active');
-    if (tabRegister) tabRegister.classList.add('active');
-  } else {
-    if (loginSec) loginSec.classList.remove('hidden');
-    if (regSec) regSec.classList.add('hidden');
-    if (tabLogin) tabLogin.classList.add('active');
-    if (tabRegister) tabRegister.classList.remove('active');
-  }
-};
-
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    window.closeAuthModal();
-  }
+initUserController({
+  isFirebaseReady,
+  db,
+  auth,
+  collection,
+  getDocs,
+  doc,
+  setDoc,
+  deleteDoc,
+  serverTimestamp,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  getCurrentUserRole: () => getVerifiedRole(),
+  setCurrentOfficer: (val) => { currentOfficer = val; },
+  setCurrentUserRole: (val) => { currentUserRole = val; },
+  saveUserSession: (name, role) => saveUserSession(name, role),
+  requireLogin: (act) => requireLogin(act),
+  switchTab: (tab) => window.switchTab(tab)
 });
 
-window.loginWithEmail = async function () {
-  const emailInput = document.getElementById('login-email');
-  const pwdInput = document.getElementById('login-pwd');
-  const email = emailInput ? emailInput.value.trim() : "";
-  const pwd = pwdInput ? pwdInput.value : "";
-
-  if (!email || !pwd) {
-    alert("กรุณากรอกอีเมลและรหัสผ่าน");
-    return;
-  }
-
-  // 1. ตรวจสอบในฐานข้อมูลระบบ Local Users (Admin, ช่างสุวิทย์, ผอ.ศิริพรรณ และบัญชีที่แอดมินสร้าง)
-  const users = getStoredUsers();
-  const user = users.find(u => u.email.toLowerCase() === email.toLowerCase());
-
-  if (user) {
-    if (user.password !== pwd) {
-      alert("รหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง");
-      return;
-    }
-    if (!user.verified) {
-      alert("❌ บัญชีนี้ยังไม่ได้รับการยืนยันตัวตนจากผู้ดูแลระบบ (Admin)\nกรุณาติดต่อผู้ดูแลระบบเพื่อทำการยืนยันสิทธิ์ก่อนเริ่มใช้งาน");
-      return;
-    }
-
-    currentOfficer = getCleanName(user.name);
-    currentUserRole = user.role;
-    saveUserSession(currentOfficer, currentUserRole);
-    window.closeAuthModal();
-
-    if (emailInput) emailInput.value = "";
-    if (pwdInput) pwdInput.value = "";
-
-    if (currentUserRole === 'admin') {
-      window.switchTab('admin');
-      alert("เข้าสู่ระบบสำเร็จในฐานะ: " + user.name + "\nระดับสิทธิ์: ผู้ดูแลระบบ (System Admin)");
-    } else if (currentUserRole === 'executive') {
-      window.switchTab('report');
-      alert("เข้าสู่ระบบสำเร็จในฐานะ: " + user.name + "\nระดับสิทธิ์: ผู้บริหาร (Executive)");
-    } else if (currentUserRole === 'chef_inspector' || currentUserRole === 'chef inspector') {
-      window.switchTab('report');
-      alert("เข้าสู่ระบบสำเร็จในฐานะ: " + user.name + "\nระดับสิทธิ์: หัวหน้าผู้ตรวจสอบ (Chef Inspector)");
-    } else {
-      window.switchTab('scanner');
-      alert("เข้าสู่ระบบสำเร็จในฐานะ: " + user.name + "\nระดับสิทธิ์: เจ้าหน้าที่ผู้ตรวจเช็ก (Inspector)");
-    }
-    return;
-  }
-
-  // 2. หากเชื่อมต่อกับ Firebase Cloud Auth
-  if (isFirebaseReady() && auth) {
-    try {
-      await signInWithEmailAndPassword(auth, email, pwd);
-      window.closeAuthModal();
-    } catch (err) {
-      alert("เข้าสู่ระบบไม่สำเร็จ: " + err.message);
-    }
-  } else {
-    alert("ไม่พบบัญชีผู้ใช้งานนี้ในระบบ\nหากเพิ่งลงทะเบียน กรุณาติดต่อผู้ดูแลระบบ (Admin) เพื่อยืนยันตัวตน");
-  }
-};
-
-window.registerUser = async function () {
-  const nameInput = document.getElementById('reg-name');
-  const deptInput = document.getElementById('reg-dept');
-  const roleInput = document.getElementById('reg-role');
-  const emailInput = document.getElementById('reg-email');
-  const pwdInput = document.getElementById('reg-pwd');
-
-  const name = nameInput ? nameInput.value.trim() : "";
-  const dept = deptInput ? deptInput.value.trim() : "";
-  const role = roleInput ? roleInput.value : "inspector";
-  const email = emailInput ? emailInput.value.trim() : "";
-  const pwd = pwdInput ? pwdInput.value : "";
-
-  if (!name || !email || pwd.length < 6) {
-    alert("กรุณากรอกข้อมูลให้ครบถ้วน และรหัสผ่านอย่างน้อย 6 ตัวอักษร");
-    return;
-  }
-
-  const users = getStoredUsers();
-  if (users.some(u => u.email.toLowerCase() === email.toLowerCase())) {
-    alert("อีเมลนี้มีอยู่ในระบบแล้ว กรุณาใช้อีเมลอื่น หรือติดต่อผู้ดูแลระบบ");
-    return;
-  }
-
-  const newUser = {
-    name: name,
-    dept: dept || "หน่วยงาน รพ.พยุหะคีรี",
-    email: email,
-    password: pwd,
-    role: role,
-    verified: false,
-    createdAt: new Date().toISOString()
-  };
-
-  users.push(newUser);
-  saveStoredUsers(users);
-
-  if (isFirebaseReady() && auth && db) {
-    try {
-      const cred = await createUserWithEmailAndPassword(auth, email, pwd);
-      await setDoc(doc(db, "users", cred.user.uid), {
-        uid: cred.user.uid,
-        name: name,
-        department: dept,
-        role: role,
-        email: email,
-        verified: false,
-        createdAt: serverTimestamp()
-      });
-    } catch (err) {
-      console.warn("Firebase create user warning:", err.message);
-    }
-  }
-
-  if (nameInput) nameInput.value = "";
-  if (deptInput) deptInput.value = "";
-  if (emailInput) emailInput.value = "";
-  if (pwdInput) pwdInput.value = "";
-
-  window.toggleAuthMode('login');
-  alert("ลงทะเบียนเจ้าหน้าที่เรียบร้อยแล้ว!\n\n🛡️ เนื่องจากเป็นระบบความปลอดภัยของโรงพยาบาล บัญชีของคุณอยู่ในสถานะ 'รอการยืนยันตัวตนจากผู้ดูแลระบบ (Admin)'\nกรุณาแจ้งผู้ดูแลระบบเพื่อกดยืนยันสิทธิ์ก่อนจึงจะสามารถล็อกอินได้");
-
-  if (currentUserRole === 'admin') {
-    window.renderAdminUserList();
-  }
-};
-
-// ฟังก์ชันสำหรับแอดมิน: สร้างช่างคนใหม่ พร้อมเปิดใช้งานทันที
-window.adminCreateTechnician = function () {
-  if (!requireLogin('จัดการบัญชีผู้ใช้')) return;
-  const nameEl = document.getElementById('admin-tech-name');
-  const deptEl = document.getElementById('admin-tech-dept');
-  const emailEl = document.getElementById('admin-tech-email');
-  const pwdEl = document.getElementById('admin-tech-pwd');
-
-  const name = nameEl ? nameEl.value.trim() : "";
-  const dept = deptEl ? deptEl.value.trim() : "";
-  const email = emailEl ? emailEl.value.trim() : "";
-  const pwd = pwdEl ? pwdEl.value : "";
-
-  if (!name || !dept || !email || pwd.length < 6) {
-    alert("กรุณากรอกข้อมูลช่างให้ครบถ้วน และรหัสผ่านอย่างน้อย 6 ตัวอักษร");
-    return;
-  }
-
-  const users = getStoredUsers();
-  if (users.some(u => u.email.toLowerCase() === email.toLowerCase())) {
-    alert("อีเมลนี้มีอยู่ในระบบแล้ว กรุณาใช้อีเมลอื่น");
-    return;
-  }
-
-  const newTech = {
-    name: name,
-    dept: dept,
-    email: email,
-    password: pwd,
-    role: "inspector",
-    verified: true,
-    createdAt: new Date().toISOString()
-  };
-
-  users.push(newTech);
-  saveStoredUsers(users);
-
-  if (nameEl) nameEl.value = "";
-  if (deptEl) deptEl.value = "";
-  if (emailEl) emailEl.value = "";
-  if (pwdEl) pwdEl.value = "";
-
-  window.renderAdminUserList();
-  alert("สร้างบัญชีช่างเทคนิค: " + name + "\nอีเมล: " + email + "\nสถานะ: ได้รับการยืนยันตัวตนเรียบร้อย พร้อมใช้งานทันที!");
-};
-
-// ฟังก์ชันสำหรับแอดมิน: ยืนยันตัวตนผู้ใช้
-window.adminVerifyUser = function (userEmail) {
-  const users = getStoredUsers();
-  const user = users.find(u => u.email.toLowerCase() === userEmail.toLowerCase());
-  if (!user) return;
-
-  user.verified = true;
-  saveStoredUsers(users);
-  window.renderAdminUserList();
-  alert("ยืนยันตัวตนและอนุมัติสิทธิ์ให้: " + user.name + " เรียบร้อยแล้ว");
-};
-
-// ฟังก์ชันสำหรับแอดมิน: รีเซ็ตรหัสผ่าน
-window.adminResetPassword = function (userEmail) {
-  const users = getStoredUsers();
-  const user = users.find(u => u.email.toLowerCase() === userEmail.toLowerCase());
-  if (!user) return;
-
-  const newPwd = prompt("กำหนดรหัสผ่านใหม่สำหรับ: " + user.name + " " + String.fromCharCode(40) + user.email + String.fromCharCode(41) + "\n(อย่างน้อย 6 ตัวอักษร)");
-  if (newPwd && newPwd.trim().length >= 6) {
-    user.password = newPwd.trim();
-    saveStoredUsers(users);
-    window.renderAdminUserList();
-    alert("รีเซ็ตรหัสผ่านสำหรับ " + user.name + " สำเร็จเรียบร้อย");
-  } else if (newPwd !== null) {
-    alert("รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร");
-  }
-};
-
-// ฟังก์ชันสำหรับแอดมิน: ลบบัญชี
-window.adminDeleteUser = function (userEmail) {
-  if (userEmail.toLowerCase() === 'admin@pyuhahospital.go.th') {
-    alert("ไม่สามารถลบบัญชีผู้ดูแลระบบหลักได้");
-    return;
-  }
-
-  if (confirm("คุณต้องการลบหรือยกเลิกสิทธิ์บัญชี: " + userEmail + " ใช่หรือไม่?")) {
-    let users = getStoredUsers();
-    users = users.filter(u => u.email.toLowerCase() !== userEmail.toLowerCase());
-    saveStoredUsers(users);
-    window.renderAdminUserList();
-    alert("ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว");
-  }
-};
-
-// ฟังก์ชันสำหรับแอดมิน: แก้ไขข้อมูลผู้ใช้ (เปิด Modal)
-window.adminEditUserDept = function (userEmail) {
-  const users = getStoredUsers();
-  const user = users.find(u => u.email.toLowerCase() === userEmail.toLowerCase());
-  if (!user) return;
-
-  document.getElementById('edit-user-email-hidden').value = user.email;
-  document.getElementById('edit-user-email-label').innerText = user.email;
-  document.getElementById('edit-user-name').value = user.name || '';
-  document.getElementById('edit-user-dept').value = user.dept || '';
-  document.getElementById('edit-user-pwd').value = '';
-  document.getElementById('edit-user-email-new').value = '';
-
-  document.getElementById('admin-edit-user-modal').classList.remove('hidden');
-};
-
-window.closeAdminEditUserModal = function () {
-  document.getElementById('admin-edit-user-modal').classList.add('hidden');
-};
-
-window.submitAdminEditUser = function () {
-  const oldEmail = document.getElementById('edit-user-email-hidden').value;
-  const newName = document.getElementById('edit-user-name').value.trim();
-  const newDept = document.getElementById('edit-user-dept').value.trim();
-  const newPwd = document.getElementById('edit-user-pwd').value.trim();
-  let newEmail = document.getElementById('edit-user-email-new').value.trim();
-
-  let users = getStoredUsers();
-  const userIndex = users.findIndex(u => u.email.toLowerCase() === oldEmail.toLowerCase());
-  if (userIndex === -1) return;
-  
-  if (newEmail && newEmail.toLowerCase() !== oldEmail.toLowerCase()) {
-    if (users.some(u => u.email.toLowerCase() === newEmail.toLowerCase())) {
-      alert("อีเมลใหม่นี้มีในระบบแล้ว โปรดใช้อีเมลอื่น");
-      return;
-    }
-  } else {
-    newEmail = oldEmail;
-  }
-
-  users[userIndex].name = newName;
-  users[userIndex].dept = newDept;
-  users[userIndex].email = newEmail;
-  if (newPwd) {
-    users[userIndex].password = newPwd;
-  }
-
-  saveStoredUsers(users);
-  window.renderAdminUserList();
-  closeAdminEditUserModal();
-  alert("บันทึกการแก้ไขข้อมูลเรียบร้อยแล้ว");
-};
-
-// ฟังก์ชันสำหรับแอดมิน: เรนเดอร์ตารางผู้ใช้งาน
-window.renderAdminUserList = function () {
-  const tbody = document.getElementById('admin-users-table-body');
-  if (!tbody) return;
-
-  const users = getStoredUsers();
-  let html = '';
-
-  users.forEach(u => {
-    const roleLabel = u.role === 'admin'
-      ? '👨‍💼 ผู้ดูแลระบบ'
-      : u.role === 'executive'
-        ? '👩‍⚕️ ผู้บริหาร / ผอ.'
-        : (u.role === 'chef_inspector' || u.role === 'chef inspector')
-          ? '📋 หัวหน้าผู้ตรวจสอบ (Chef Inspector)'
-          : '👷‍♂️ ช่างผู้ตรวจเช็ก';
-
-    const statusBadge = u.verified
-      ? '<span class="badge badge-verified">✓ อนุมัติแล้ว</span>'
-      : '<span class="badge badge-pending">⏳ รอแอดมินยืนยัน</span>';
-
-    const verifyBtn = !u.verified
-      ? `<button class="btn-action-verify" onclick="adminVerifyUser('${u.email}')" title="ยืนยันตัวตน">✓ ยืนยัน</button>`
-      : '';
-
-    const resetBtn = `<button class="btn-action-reset" onclick="adminResetPassword('${u.email}')" title="ตั้งรหัสผ่านใหม่">🔑 รีเซ็ตรหัส</button>`;
-
-    const editDeptBtn = `<button class="btn-action-edit" onclick="adminEditUserDept('${u.email}')" title="แก้ไขข้อมูล">✏️ แก้ไข</button>`;
-
-    const deleteBtn = u.role !== 'admin'
-      ? `<button class="btn-action-delete" onclick="adminDeleteUser('${u.email}')" title="ลบบัญชี">🗑️ ลบ</button>`
-      : '';
-
-    html += `
-      <tr>
-        <td><b>${u.name}</b></td>
-        <td><code>${u.email}</code></td>
-        <td>${u.dept}</td>
-        <td>${roleLabel}</td>
-        <td>${statusBadge}</td>
-        <td style="text-align:center;">
-          <div class="admin-actions-cell">
-            ${verifyBtn}
-            ${editDeptBtn}
-            ${resetBtn}
-            ${deleteBtn}
-          </div>
-        </td>
-      </tr>
-    `;
-  });
-
-  tbody.innerHTML = html;
-};
+window.openAuthModal = openAuthModal;
+window.closeAuthModal = closeAuthModal;
+window.toggleAuthMode = toggleAuthMode;
+window.loginWithEmail = loginWithEmail;
+window.registerUser = registerUser;
+window.adminCreateTechnician = adminCreateTechnician;
+window.adminVerifyUser = adminVerifyUser;
+window.adminResetPassword = adminResetPassword;
+window.adminDeleteUser = adminDeleteUser;
+window.adminEditUserDept = adminEditUserDept;
+window.closeAdminEditUserModal = closeAdminEditUserModal;
+window.submitAdminEditUser = submitAdminEditUser;
+window.renderAdminUserList = renderAdminUserList;
 
 function saveUserSession(name, role) {
   setSession(name, role);
@@ -4097,6 +2327,14 @@ function applyUserSession(name, role) {
     btnEditGuide.style.display = isGuest ? 'none' : 'inline-flex';
   }
 
+  // ควบคุมปุ่มบน User Bar: แยก Flow ชัดเจนระหว่าง Guest กับ ผู้ที่ล็อกอินแล้ว
+  const btnUserbarLogin = document.getElementById('btn-userbar-login');
+  const btnUserbarSwitch = document.getElementById('btn-userbar-switch');
+  const btnUserbarLogout = document.getElementById('btn-userbar-logout');
+  if (btnUserbarLogin) btnUserbarLogin.style.display = isGuest ? 'inline-block' : 'none';
+  if (btnUserbarSwitch) btnUserbarSwitch.style.display = isGuest ? 'none' : 'inline-block';
+  if (btnUserbarLogout) btnUserbarLogout.style.display = isGuest ? 'none' : 'inline-block';
+
   // อัปเดตหมุดบนแผนที่ตามสิทธิ์ (Admin สามารถลากได้)
   if (typeof renderMapPins === 'function') {
     renderMapPins();
@@ -4128,7 +2366,7 @@ window.addEventListener('DOMContentLoaded', () => {
     onAuthStateChanged(auth, async (user) => {
       if (user) {
         // ตรวจสอบข้อมูลสิทธิ์จริงจาก system_users บน Firestore (Server-Validated)
-        const docId = user.email ? user.email.replace(/[^a-zA-Z0-9]/g, '_') : user.uid;
+        const docId = user.email ? sanitizeEmailToDocId(user.email) : user.uid;
         let profile = null;
         try {
           const userDoc = await getDoc(doc(db, "system_users", docId));
@@ -4175,25 +2413,13 @@ window.renderMapPins = renderMapPins;
 window.renderHistoryTable = renderHistoryTable;
 
 initReportModule({
-  getAssetsList: () => assetsList,
+  getAssetsList: () => assetsList.filter(isAssetActive),
   getCurrentOfficer: () => currentOfficer,
-  getCurrentUserRole: () => currentUserRole,
+  getCurrentUserRole: () => getVerifiedRole(),
   updateDashboardUI,
   renderMapPins,
   renderHistoryTable,
   initAssets
 });
 
-// Sync ตัวแปรไปยัง window เพื่อความเข้ากันได้
-Object.defineProperty(window, 'assetsList', {
-  get: () => assetsList,
-  set: (val) => { assetsList = val; }
-});
-Object.defineProperty(window, 'currentOfficer', {
-  get: () => currentOfficer,
-  set: (val) => { currentOfficer = val; }
-});
-Object.defineProperty(window, 'currentUserRole', {
-  get: () => currentUserRole,
-  set: (val) => { currentUserRole = val; }
-});
+// ตัวแปร window.assetsList, window.currentOfficer, และ window.currentUserRole (Read-Only Guard) ถูกผูกไว้ตั้งแต่ต้นไฟล์แล้ว

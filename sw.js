@@ -2,7 +2,7 @@
 // Service Worker สำหรับ Phayuha Hospital Safety
 // รองรับการทำงานแบบ Offline First (แคชภาพผังอาคาร, สไตล์ชีต, และสคริปต์หลัก)
 
-const CACHE_NAME = 'phayuha-hospital-safety-v1.3.0';
+const CACHE_NAME = 'phayuha-hospital-safety-v1.5.5';
 
 const PRECACHE_ASSETS = [
   './',
@@ -16,9 +16,17 @@ const PRECACHE_ASSETS = [
   './js/checklist-config.js',
   './js/offline-sync.js',
   './js/report-constants.js',
+  './js/report-generator.js',
+  './js/report-memo-view.js',
   './js/report-module.js',
   './js/scanner-controller.js',
   './js/register-controller.js',
+  './js/map-controller.js',
+  './js/qr-controller.js',
+  './js/repair-controller.js',
+  './js/asset-controller.js',
+  './js/user-controller.js',
+  './js/modal-manager.js',
   './js/events.js',
   './js/storage-service.js',
   './moph_logo.svg',

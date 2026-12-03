@@ -2,72 +2,110 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // ตรวจสอบสถานะการยืนยันตัวตน
+
+    // 1. ตรวจสอบการยืนยันตัวตนผ่าน Firebase Auth
     function isAuthenticated() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.email != null;
     }
-    
-    // ดึงข้อมูลบัญชีผู้ใช้ปัจจุบันจากคอลเลกชัน system_users
-    function getUserData() {
-      return get(/databases/$(database)/documents/system_users/$(request.auth.token.email.replace('[^a-zA-Z0-9]', '_'))).data;
+
+    // แปลงอีเมลเป็น Document ID ของ system_users (ตรงกับ sanitizeEmailToDocId ใน JS)
+    function userDocId() {
+      return request.auth.token.email.lower().replace('[^a-z0-9]', '_');
     }
-    
-    // ตรวจสอบบทบาท Admin
+
+    function hasVerifiedUserProfile() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/system_users/$(userDocId()))
+        && get(/databases/$(database)/documents/system_users/$(userDocId())).data.verified == true;
+    }
+
+    function getUserRole() {
+      return hasVerifiedUserProfile()
+        ? get(/databases/$(database)/documents/system_users/$(userDocId())).data.role
+        : 'guest';
+    }
+
+    // สิทธิ์ผู้ดูแลระบบ (Admin) — ตรวจจาก Server Document จริง ป้องกันการแก้ตัวแปรฝั่ง Client
     function isAdmin() {
       return isAuthenticated() && (
         request.auth.token.admin == true ||
-        getUserData().role == 'admin'
-      );
-    }
-    
-    // ตรวจสอบสิทธิ์เจ้าหน้าที่ผู้ตรวจ / นายช่าง
-    function isInspectorOrAdmin() {
-      return isAuthenticated() && (
-        getUserData().role in ['admin', 'inspector', 'chef_inspector']
+        getUserRole() == 'admin'
       );
     }
 
-    // 1. ตารางอุปกรณ์ (Assets)
-    // - อ่านได้ทุกคน (Guest / Staff)
-    // - เพิ่ม แก้ไข ลบ เฉพาะ Admin หรือ Inspector เท่านั้น
+    // สิทธิ์เจ้าหน้าที่ปฏิบัติงาน (ช่างผู้ตรวจ, หัวหน้าผู้ตรวจ, แอดมิน)
+    function isInspectorOrAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        getUserRole() in ['admin', 'inspector', 'chef_inspector']
+      );
+    }
+
+    // --------------------------------------------------
+    // คอลเลกชัน 1: ทะเบียนอุปกรณ์ความปลอดภัย (assets)
+    // - อ่านได้ทุกคน (รองรับการสแกน QR ดูประวัติสาธารณะ)
+    // - เพิ่ม/อัปเดตสถานะ/Soft Delete เฉพาะช่างหรือ Admin ที่ได้รับอนุมัติแล้ว
+    // - ลบถาวร (Hard Delete) เฉพาะ Admin เท่านั้น
+    // --------------------------------------------------
     match /assets/{assetId} {
       allow read: if true;
       allow create, update: if isInspectorOrAdmin();
       allow delete: if isAdmin();
     }
-    
-    // 2. ตารางบันทึกการตรวจสอบ (Inspection Logs)
-    // - อ่านได้ทุกคน
-    // - บันทึกผลตรวจ ต้องเป็นผู้ใช้ที่เข้าสู่ระบบ
-    // - ห้ามผู้ตรวจทั่วไปลบประวัติการตรวจ (เฉพาะ Admin เท่านั้น)
+
+    // --------------------------------------------------
+    // คอลเลกชัน 2: ประวัติการตรวจสอบ (inspection_logs)
+    // - อ่านได้ทุกคน (Audit Trail โปร่งใสตามมาตรฐาน HA)
+    // - บันทึก/แก้ไขหมายเหตุ เฉพาะเจ้าหน้าที่ผู้ตรวจที่ยืนยันตัวตนแล้ว
+    // - ห้ามลบประวัติการตรวจ ยกเว้น Admin เท่านั้น
+    // --------------------------------------------------
     match /inspection_logs/{logId} {
       allow read: if true;
-      allow create, update: if isAuthenticated();
+      allow create, update: if isInspectorOrAdmin();
       allow delete: if isAdmin();
     }
-    
-    // 3. ตารางข้อมูลผู้ใช้งานและระดับสิทธิ์ (System Users)
-    // - ต้องล็อกอินถึงจะอ่านได้
-    // - การแก้ไขระดับสิทธิ์หรือลบบัญชี ต้องเป็น Admin เท่านั้น
+
+    // --------------------------------------------------
+    // คอลเลกชัน 3: บัญชีผู้ใช้งานและระดับสิทธิ์ (system_users)
+    // - ป้องกันการยกระดับสิทธิ์ตัวเอง (Privilege Escalation):
+    //   ลงทะเบียนใหม่ต้องมี verified == false และห้ามตั้ง role == 'admin' เอง
+    // - แก้ไข/อนุมัติสิทธิ์/ลบบัญชี สงวนไว้ให้ Admin เท่านั้น
+    // --------------------------------------------------
     match /system_users/{userId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
+      allow read: if isAuthenticated() && (isAdmin() || userId == userDocId());
+      allow create: if isAdmin() || (
+        isAuthenticated()
+        && userId == userDocId()
+        && request.resource.data.verified == false
+        && request.resource.data.role in ['inspector', 'chef_inspector', 'executive']
+      );
       allow update, delete: if isAdmin();
     }
 
-    // 4. การตั้งค่าระบบและการรับรองเอกสาร (System Configs & State)
+    // โปรไฟล์ผู้ใช้ Firebase Auth (users/{uid})
+    match /users/{uid} {
+      allow read: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+      allow create: if isAuthenticated()
+        && request.auth.uid == uid
+        && request.resource.data.verified == false
+        && request.resource.data.role != 'admin';
+      allow update, delete: if isAdmin();
+    }
+
+    // --------------------------------------------------
+    // คอลเลกชัน 4: คู่มือและค่าตั้งค่าระบบ (system_configs & system_state)
+    // --------------------------------------------------
     match /system_configs/{configId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isInspectorOrAdmin();
     }
 
     match /system_state/{stateId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if isInspectorOrAdmin();
     }
-    
-    // ปิดกั้นที่เหลือทั้งหมด (Deny by default)
+
+    // ปฏิเสธการเข้าถึงคอลเลกชันอื่นทั้งหมดโดยปริยาย (Deny by Default)
     match /{document=**} {
       allow read, write: if false;
     }

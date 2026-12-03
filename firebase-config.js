@@ -4,14 +4,14 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { 
   getFirestore, collection, addDoc, getDocs, doc, setDoc, getDoc, updateDoc, deleteDoc,
-  query, orderBy, onSnapshot, serverTimestamp 
+  query, orderBy, onSnapshot, serverTimestamp, deleteField
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { 
   getStorage, ref, uploadBytes, getDownloadURL 
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-storage.js";
 import { 
   getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, 
-  onAuthStateChanged, signOut 
+  onAuthStateChanged, signOut, sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 // *** Firebase Config - safety-system-76b42 ***
@@ -52,8 +52,28 @@ try {
   console.warn("⚠️ Firebase init warning:", e.message);
 }
 
+/**
+ * สร้างบัญชี Firebase Auth ให้ผู้อื่น โดยไม่ทำให้ Admin ที่ล็อกอินอยู่หลุดจากระบบ
+ * (createUserWithEmailAndPassword บน instance หลักจะสลับผู้ใช้ปัจจุบันเป็นบัญชีใหม่ทันที
+ *  จึงต้องใช้ Firebase App ตัวที่สองแยกต่างหาก)
+ */
+async function createAuthAccountIsolated(email, password) {
+  if (!isFirebaseReady()) throw new Error("ยังไม่ได้เชื่อมต่อ Firebase");
+  const secondaryApp = initializeApp(firebaseConfig, "pyh-secondary-" + Date.now());
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+    return cred.user.uid;
+  } finally {
+    try { await signOut(secondaryAuth); } catch (e) { }
+  }
+}
+
 export { 
   app,
+  deleteField,
+  sendPasswordResetEmail,
+  createAuthAccountIsolated,
   db, 
   storage, 
   auth,

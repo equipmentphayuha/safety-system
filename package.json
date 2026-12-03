@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "start": "node -e \"const http = require('http'); const fs = require('fs'); const path = require('path'); const mime = {'.html':'text/html','.js':'application/javascript','.css':'text/css','.json':'application/json','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'}; const server = http.createServer((req,res)=>{ let p = path.join(__dirname, req.url.split('?')[0]); if (p.endsWith(path.sep)) p = path.join(p, 'index.html'); fs.readFile(p, (err,data)=>{ if (err) { res.writeHead(404); res.end('Not Found'); return; } res.writeHead(200, {'Content-Type': mime[path.extname(p)] || 'application/octet-stream'}); res.end(data); }); }); server.listen(3000, ()=>console.log('⚡ Server running at http://localhost:3000'));\"",
-    "check": "node --check app.js && node --check js/report-module.js && node --check js/auth.js && node --check js/constants.js && node --check js/scanner-controller.js && node --check js/register-controller.js && node --check js/events.js && node --check js/storage-service.js"
+    "check": "node --check app.js && node --check js/report-module.js && node --check js/auth.js && node --check js/constants.js && node --check js/scanner-controller.js && node --check js/register-controller.js && node --check js/events.js && node --check js/storage-service.js",
+    "test": "node --test tests/*.test.js"
   },
   "keywords": [
     "hospital-safety",

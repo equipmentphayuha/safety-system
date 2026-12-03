@@ -23,6 +23,8 @@
   <script src="https://unpkg.com/html5-qrcode"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <!-- Lucide Modern Vector Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 
 <body>
@@ -30,53 +32,25 @@
   <!-- ============================================== -->
   <!-- หน้าจอ Login Guard (บังคับ login ก่อนเข้าใช้) -->
   <!-- ============================================== -->
-  <div id="login-screen" style="
-    position: fixed; inset: 0; z-index: 9999;
-    background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 50%, #004d40 100%);
-    display: none; align-items: center; justify-content: center;
-    font-family: 'Sarabun', sans-serif;
-  ">
-    <div style="
-      background: white; border-radius: 16px; padding: 40px 36px;
-      width: 100%; max-width: 400px; box-shadow: 0 25px 60px rgba(0,0,0,0.4);
-      text-align: center;
-    ">
+  <div id="login-screen" class="login-screen-overlay hidden">
+    <div class="login-screen-card">
       <!-- Logo / Header -->
       <div style="font-size: 3rem; margin-bottom: 8px;">🏥🔒</div>
-      <h2 style="margin: 0 0 4px; color: #0f172a; font-size: 1.3rem;">โรงพยาบาลพยุหะคีรี</h2>
-      <p style="margin: 0 0 24px; color: #64748b; font-size: 0.9rem;">Fire & Safety Cloud — กรุณาเข้าสู่ระบบ</p>
+      <h2>โรงพยาบาลพยุหะคีรี</h2>
+      <p class="login-subtitle">Fire & Safety Cloud — กรุณาเข้าสู่ระบบ</p>
 
       <!-- Error message -->
-      <div id="login-screen-error" style="
-        display: none; background: #fef2f2; border: 1px solid #fca5a5;
-        color: #dc2626; padding: 10px; border-radius: 8px;
-        margin-bottom: 16px; font-size: 0.85rem;
-      "></div>
+      <div id="login-screen-error" class="login-screen-error"></div>
 
       <!-- Form -->
-      <div style="text-align: left;">
-        <label style="font-size: 0.85rem; color: #374151; font-weight: 600;">อีเมล</label>
-        <input id="ls-email" type="email" placeholder="กรอกอีเมล" style="
-          width: 100%; padding: 10px 12px; margin: 6px 0 14px;
-          border: 1px solid #d1d5db; border-radius: 8px;
-          font-size: 0.95rem; font-family: 'Sarabun', sans-serif;
-          box-sizing: border-box; outline: none;
-        ">
-        <label style="font-size: 0.85rem; color: #374151; font-weight: 600;">รหัสผ่าน</label>
-        <input id="ls-pwd" type="password" placeholder="กรอกรหัสผ่าน" style="
-          width: 100%; padding: 10px 12px; margin: 6px 0 20px;
-          border: 1px solid #d1d5db; border-radius: 8px;
-          font-size: 0.95rem; font-family: 'Sarabun', sans-serif;
-          box-sizing: border-box; outline: none;
-        ">
-        <button id="ls-submit-btn" data-action="login-screen-submit" style="
-          width: 100%; padding: 12px; background: #004d40; color: white;
-          border: none; border-radius: 8px; font-size: 1rem;
-          font-family: 'Sarabun', sans-serif; font-weight: 600;
-          cursor: pointer; transition: background 0.2s;
-        ">🔑 เข้าสู่ระบบ</button>
+      <div class="login-screen-form">
+        <label for="ls-email">อีเมล</label>
+        <input id="ls-email" type="email" placeholder="กรอกอีเมล">
+        <label for="ls-pwd">รหัสผ่าน</label>
+        <input id="ls-pwd" type="password" placeholder="กรอกรหัสผ่าน">
+        <button id="ls-submit-btn" data-action="login-screen-submit" class="login-screen-btn">🔑 เข้าสู่ระบบ</button>
       </div>
-      <p style="margin-top: 20px; font-size: 0.78rem; color: #94a3b8;">
+      <p class="login-screen-footer-note">
         ระบบนี้สำหรับเจ้าหน้าที่ รพ.พยุหะคีรี เท่านั้น<br>
         ติดต่อ Admin หากยังไม่มีบัญชี
       </p>
@@ -89,34 +63,48 @@
       เข้าสู่ระบบโดย: <b id="display-user-name">-</b>
       <span class="role-tag" id="display-user-role">-</span>
     </div>
-    <div>
-      <button data-action="open-auth-modal" class="btn-sm" style="background:#004d40; color:white; margin-right:6px;">🔑
-        สลับบัญชี / เข้าสู่ระบบ</button>
-      <button data-action="logout-user" class="btn-sm btn-danger">ออกจากระบบ</button>
+    <div id="user-bar-actions">
+      <!-- แสดงเมื่อเป็น Guest ยังไม่เข้าสู่ระบบ -->
+      <button id="btn-userbar-login" data-action="open-login-screen" class="btn-sm btn-primary-sm">
+        <i data-lucide="log-in" class="icon-sm"></i> เข้าสู่ระบบเจ้าหน้าที่
+      </button>
+
+      <!-- แสดงเมื่อล็อกอินแล้ว -->
+      <button id="btn-userbar-switch" data-action="open-auth-modal" class="btn-sm btn-primary-sm" style="display:none; margin-right:6px;">
+        <i data-lucide="repeat" class="icon-sm"></i> สลับบัญชี
+      </button>
+      <button id="btn-userbar-logout" data-action="logout-user" class="btn-sm btn-danger" style="display:none;">
+        <i data-lucide="log-out" class="icon-sm"></i> ออกจากระบบ
+      </button>
     </div>
   </div>
 
   <header>
-    <h1>Phayuha Hospital Safety</h1>
-    <p>ระบบบริหารจัดการและตรวจเช็กถังดับเพลิงและไฟฉุกเฉินอัจฉริยะ โรงพยาบาลพยุหะคีรี</p>
+    <div class="header-top-row">
+      <div class="header-brand">
+        <div class="header-logo-badge"><i data-lucide="shield-check"></i></div>
+        <div>
+          <h1>Phayuha Hospital Safety</h1>
+          <p class="header-desc">ระบบบริหารจัดการและตรวจเช็กถังดับเพลิงและไฟฉุกเฉินอัจฉริยะ โรงพยาบาลพยุหะคีรี</p>
+        </div>
+      </div>
 
-    <div class="officer-badge">
-      <span>ผู้ตรวจประจำเวร: <b id="current-officer-name">-</b></span>
-      <button id="btn-change-officer" data-action="set-officer-profile" class="btn-sm">เปลี่ยนชื่อผู้ตรวจ</button>
+      <div class="officer-badge">
+        <i data-lucide="user-check" class="icon-sm"></i>
+        <span>ผู้ตรวจประจำเวร: <b id="current-officer-name">-</b></span>
+        <button id="btn-change-officer" data-action="set-officer-profile" class="btn-sm">เปลี่ยนชื่อ</button>
+      </div>
     </div>
 
     <div class="nav-tabs">
-      <button id="tab-nav-dashboard" data-action="switch-tab" data-param="dashboard" class="tab-btn active">📊 แดชบอร์ด &
-        แผนผัง</button>
-      <button id="tab-nav-scanner" data-action="switch-tab" data-param="scanner" class="tab-btn">📷 สแกนตรวจเช็ก</button>
-      <button id="tab-nav-register" data-action="switch-tab" data-param="register" class="tab-btn">➕ ลงทะเบียนอุปกรณ์</button>
-      <button id="tab-nav-assets" data-action="switch-tab" data-param="assets" class="tab-btn">🏷️ รายการอุปกรณ์ (QR)</button>
-      <button id="tab-nav-history" data-action="switch-tab" data-param="history" class="tab-btn">📋 บันทึกประวัติการตรวจ</button>
-      <button id="tab-nav-report" data-action="switch-tab" data-param="report" class="tab-btn">📑 สรุปรายงานเสนอผู้บริหาร</button>
-      <button id="tab-nav-backup" data-action="switch-tab" data-param="backup" class="tab-btn" style="display:none;">💾
-        สำรองและย้ายข้อมูล</button>
-      <button id="tab-nav-admin" data-action="switch-tab" data-param="admin" class="tab-btn"
-        style="display:none; background:#0f172a; border-color:#334155;">👨‍💼 จัดการช่าง (Admin)</button>
+      <button id="tab-nav-dashboard" data-action="switch-tab" data-param="dashboard" class="tab-btn active"><i data-lucide="layout-dashboard" class="icon-sm"></i> แดชบอร์ด & แผนผัง</button>
+      <button id="tab-nav-scanner" data-action="switch-tab" data-param="scanner" class="tab-btn"><i data-lucide="qr-code" class="icon-sm"></i> สแกนตรวจเช็ก</button>
+      <button id="tab-nav-register" data-action="switch-tab" data-param="register" class="tab-btn"><i data-lucide="plus-circle" class="icon-sm"></i> ลงทะเบียนอุปกรณ์</button>
+      <button id="tab-nav-assets" data-action="switch-tab" data-param="assets" class="tab-btn"><i data-lucide="clipboard-list" class="icon-sm"></i> รายการอุปกรณ์ (QR)</button>
+      <button id="tab-nav-history" data-action="switch-tab" data-param="history" class="tab-btn"><i data-lucide="history" class="icon-sm"></i> ประวัติการตรวจ</button>
+      <button id="tab-nav-report" data-action="switch-tab" data-param="report" class="tab-btn"><i data-lucide="file-text" class="icon-sm"></i> รายงานผู้บริหาร</button>
+      <button id="tab-nav-backup" data-action="switch-tab" data-param="backup" class="tab-btn" style="display:none;"><i data-lucide="database" class="icon-sm"></i> สำรองข้อมูล</button>
+      <button id="tab-nav-admin" data-action="switch-tab" data-param="admin" class="tab-btn tab-btn-admin" style="display:none;"><i data-lucide="users" class="icon-sm"></i> จัดการช่าง</button>
     </div>
   </header>
 
@@ -132,28 +120,33 @@
         <div class="stat total card">
           <h4>อุปกรณ์ทั้งหมด</h4>
           <span id="total-count">0</span>
+          <div class="kpi-subtext" id="total-subtext">ลงทะเบียนในระบบ</div>
         </div>
         <div class="stat pass card">
           <h4>พร้อมใช้งาน (Ready)</h4>
           <span id="ready-count">0</span>
+          <div class="kpi-subtext" id="ready-subtext">พร้อมใช้งาน 100%</div>
         </div>
         <div class="stat repair card">
           <h4>อยู่ระหว่างส่งซ่อม</h4>
           <span id="repair-count">0</span>
+          <div class="kpi-subtext" id="repair-subtext">0 จุด</div>
         </div>
         <div class="stat fail card">
           <h4>ชำรุด / แจ้งซ่อม</h4>
           <span id="issue-count">0</span>
+          <div class="kpi-subtext" id="issue-subtext">0 จุด</div>
         </div>
         <div class="stat rate card">
           <h4>อัตราการตรวจ (Coverage)</h4>
           <span id="coverage-rate">0%</span>
+          <div class="kpi-subtext" id="coverage-subtext">งวดประจำเดือนนี้</div>
         </div>
       </div>
 
       <!-- แผนผังอาคารแบบ Interactive และโหมดรายการนำทางสำหรับช่าง -->
       <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div class="flex-between-wrap" style="margin-bottom:12px;">
           <h3 style="margin:0;">🗺️ จุดตรวจเช็กความปลอดภัย (Safety Map & Routing)</h3>
           
           <!-- ปุ่มสลับโหมด ผังอาคาร vs รายการช่าง -->
@@ -173,15 +166,7 @@
           <label for="map-mode-select" style="font-size:0.9rem; font-weight:600; margin:0;">เลือกอาคาร / โซน:</label>
           <select id="map-mode-select" onchange="changeMapLevel()">
             <option value="campus">🌐 ภาพรวมโรงพยาบาลพยุหะคีรี (GPS Campus View)</option>
-            <option value="building_er_lower" selected>🏢 อาคารอุบัติเหตุ (ชั้นล่าง) - ER 1</option>
-            <option value="building_er_upper">🏢 อาคารอุบัติเหตุ (ชั้นบน) - ห้องบริหารทั่วไป</option>
-            <option value="building_hpc">🏥 อาคารส่งเสริมสุขภาพ (HPC)</option>
-            <option value="building_ipd">🛏️ อาคารผู้ป่วยใน (IPD)</option>
-            <option value="building_nisit">🩺 อาคารนิสิตคุณากร (Covid 19)</option>
-            <option value="building_opd_dm">🏥 ตึกแก้วกัลยา (ผู้ป่วยนอก OPD)</option>
-            <option value="building_pharma_rehab">💊 อาคารเวชศาสตร์ฟื้นฟู-โภชนาการ-คลังยา-จ่ายกลาง</option>
-            <option value="building_thai_med">🌿 อาคารแพทย์แผนไทย</option>
-            <option value="building_canteen">🍲 อาคารโรงอาหาร</option>
+            <!-- อาคารจะถูก render โดย renderBuildingDropdowns() จาก BUILDING_OPTIONS ใน constants.js -->
           </select>
           <button type="button" class="btn-sm" style="background:#0284c7; color:white; padding:8px 14px;"
             data-action="locate-gps">📍 ตำแหน่งของฉัน (GPS)</button>
@@ -200,32 +185,23 @@
             <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="campus"
               style="background:#0284c7; color:white; border-radius:20px; padding:5px 12px; font-size:0.8rem; border:none; cursor:pointer; font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,0.1);">🌐
               ภาพรวมโรงพยาบาล</button>
-            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_er_lower"
-              style="background:#ffffff; color:#0f766e; border:1px solid #cbd5e1; border-radius:20px; padding:5px 12px; font-size:0.8rem; cursor:pointer; font-weight:600;">🏢
+            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_er_lower">🏢
               อุบัติเหตุ (ชั้นล่าง)</button>
-            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_er_upper"
-              style="background:#ffffff; color:#0f766e; border:1px solid #cbd5e1; border-radius:20px; padding:5px 12px; font-size:0.8rem; cursor:pointer; font-weight:600;">🏢
+            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_er_upper">🏢
               อุบัติเหตุ (ชั้นบน)</button>
-            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_hpc"
-              style="background:#ffffff; color:#0f766e; border:1px solid #cbd5e1; border-radius:20px; padding:5px 12px; font-size:0.8rem; cursor:pointer; font-weight:600;">🏥
+            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_hpc">🏥
               ส่งเสริมสุขภาพ (HPC)</button>
-            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_ipd"
-              style="background:#ffffff; color:#0f766e; border:1px solid #cbd5e1; border-radius:20px; padding:5px 12px; font-size:0.8rem; cursor:pointer; font-weight:600;">🛏️
+            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_ipd">🛏️
               ผู้ป่วยใน (IPD)</button>
-            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_nisit"
-              style="background:#ffffff; color:#0f766e; border:1px solid #cbd5e1; border-radius:20px; padding:5px 12px; font-size:0.8rem; cursor:pointer; font-weight:600;">🩺
+            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_nisit">🩺
               นิสิตคุณากร</button>
-            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_opd_dm"
-              style="background:#ffffff; color:#0f766e; border:1px solid #cbd5e1; border-radius:20px; padding:5px 12px; font-size:0.8rem; cursor:pointer; font-weight:600;">🏥
+            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_opd_dm">🏥
               ตึกแก้วกัลยา</button>
-            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_pharma_rehab"
-              style="background:#ffffff; color:#0f766e; border:1px solid #cbd5e1; border-radius:20px; padding:5px 12px; font-size:0.8rem; cursor:pointer; font-weight:600;">💊
+            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_pharma_rehab">💊
               เวชศาสตร์ฯ-คลังยา</button>
-            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_thai_med"
-              style="background:#ffffff; color:#0f766e; border:1px solid #cbd5e1; border-radius:20px; padding:5px 12px; font-size:0.8rem; cursor:pointer; font-weight:600;">🌿
+            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_thai_med">🌿
               แพทย์แผนไทย</button>
-            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_canteen"
-              style="background:#ffffff; color:#0f766e; border:1px solid #cbd5e1; border-radius:20px; padding:5px 12px; font-size:0.8rem; cursor:pointer; font-weight:600;">🍲
+            <button type="button" class="btn-sm bldg-nav-btn" data-action="select-building-floor" data-param="building_canteen">🍲
               โรงอาหาร</button>
           </div>
         </div>
@@ -243,10 +219,22 @@
         <div id="map-add-asset-banner" style="display:none;"></div>
 
         <div id="floor-map"></div>
-        <p id="map-legend-hint" style="font-size:0.82rem; color:#64748b; margin-top:8px;">
-          * จุดสีเขียว = อุปกรณ์พร้อมใช้งาน | จุดสีแดง = ชำรุด/รอแก้ไข |
-          คลิกที่จุดเพื่อดูรายละเอียดและกดบันทึกตรวจเช็กทันที
-        </p>
+        <div id="map-legend-hint" style="display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-top:10px; padding:8px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:0.83rem; color:#475569;">
+          <span style="font-weight:700; color:#1e293b;">📌 สัญลักษณ์หมุด:</span>
+          <span style="display:inline-flex; align-items:center; gap:5px;">
+            <span style="display:inline-block; width:10px; height:10px; background:#10b981; border-radius:50%; box-shadow:0 0 3px rgba(16,185,129,0.5);"></span>
+            พร้อมใช้งาน (Ready)
+          </span>
+          <span style="display:inline-flex; align-items:center; gap:5px;">
+            <span style="display:inline-block; width:10px; height:10px; background:#3b82f6; border-radius:50%; box-shadow:0 0 3px rgba(59,130,246,0.5);"></span>
+            อยู่ระหว่างส่งซ่อม (Repairing)
+          </span>
+          <span style="display:inline-flex; align-items:center; gap:5px;">
+            <span style="display:inline-block; width:10px; height:10px; background:#ef4444; border-radius:50%; box-shadow:0 0 3px rgba(239,68,68,0.5);"></span>
+            ชำรุด/แจ้งซ่อม (Issue)
+          </span>
+          <span style="color:#64748b; font-size:0.78rem; margin-left:auto;">* คลิกที่จุดเพื่อดูรายละเอียดและบันทึกผลตรวจ</span>
+        </div>
 
         <!-- โหมดรายการลำดับการเดินตรวจสำหรับช่าง (Technician Routing List) -->
         <div id="tech-routing-list" style="display:none; margin-top:12px;">
@@ -351,12 +339,12 @@
             style="background:#f8fafc; padding:10px 12px; border-radius:6px; border:1px solid #e2e8f0; margin-bottom:14px;">
             <div>
               <label style="margin-top:0; font-size:0.86rem; color:#00695c;">👷‍♂️ ชื่อ-นามสกุล ช่างผู้ตรวจเช็ก:</label>
-              <input type="text" id="inspect-inspector-name" value="นายสุวิทย์ พวงสมบัติ"
-                placeholder="เช่น นายสุวิทย์ พวงสมบัติ" required>
+              <input type="text" id="inspect-inspector-name" value=""
+                placeholder="เช่น นายช่างเทคนิค หรือชื่อผู้ตรวจ" required>
             </div>
             <div>
               <label style="margin-top:0; font-size:0.86rem; color:#00695c;">🏷️ ตำแหน่ง / แผนก:</label>
-              <input type="text" id="inspect-inspector-role" value="นายช่างเทคนิค" placeholder="เช่น นายช่างเทคนิค"
+              <input type="text" id="inspect-inspector-role" value="" placeholder="เช่น ช่างซ่อมบำรุง / โครงสร้างพื้นฐาน"
                 required>
             </div>
           </div>
@@ -415,15 +403,7 @@
             <div>
               <label>อาคาร / ตึก:</label>
               <select id="reg-building-select" onchange="updateRegisterMapFloor(); autoSuggestRegisterId();" required>
-                <option value="building_er_lower">อาคารอุบัติเหตุ (ชั้นล่าง)</option>
-                <option value="building_er_upper">อาคารอุบัติเหตุ (ชั้นบน)</option>
-                <option value="building_hpc">อาคารส่งเสริมสุขภาพ</option>
-                <option value="building_ipd">อาคารผู้ป่วยใน (IPD)</option>
-                <option value="building_nisit">อาคารนิสิตคุณากร (Covid 19)</option>
-                <option value="building_opd_dm">ตึกแก้วกัลยา (ผู้ป่วยนอก OPD)</option>
-                <option value="building_pharma_rehab">อาคารเวชศาสตร์ฟื้นฟู-โภชนาการ-คลังยา-จ่ายกลาง</option>
-                <option value="building_thai_med">อาคารแพทย์แผนไทย</option>
-                <option value="building_canteen">อาคารโรงอาหาร</option>
+                <!-- อาคารจะถูก render โดย renderBuildingDropdowns() จาก BUILDING_OPTIONS ใน constants.js -->
               </select>
             </div>
             <div>
@@ -503,7 +483,7 @@
     <!-- ============================================== -->
     <section id="tab-assets" class="tab-content">
       <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div class="flex-between-wrap">
           <div>
             <h3 style="margin:0;">🏷️ ทะเบียนอุปกรณ์ความปลอดภัยทั้งหมด</h3>
             <p style="font-size:0.85rem; color:#64748b; margin:4px 0 0;">
@@ -513,10 +493,11 @@
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <select id="asset-sort" onchange="renderAssetListTable()"
               style="padding:7px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.85rem; background:white;">
-              <option value="default">🔢 เรียงตามลำดับเดิม</option>
+              <option value="default">🔢 เรียงตามลำดับเดิม (ใช้งานอยู่)</option>
               <option value="issue-first">⚠️ ชำรุด/แจ้งซ่อม ก่อน</option>
               <option value="building">🏢 แยกตามอาคาร</option>
               <option value="id">🏷️ เรียงตามรหัส (A-Z)</option>
+              <option value="decommissioned">🗄️ อุปกรณ์ที่ยกเลิก/ลบแล้ว (Soft Deleted)</option>
             </select>
             <input id="asset-search" type="text" placeholder="🔍 ค้นหารหัส / จุดติดตั้ง..."
               oninput="renderAssetListTable()"
@@ -525,10 +506,13 @@
               style="background:#0284c7; color:white; border:none; border-radius:8px; padding:7px 14px; font-size:0.85rem; cursor:pointer;">
               🖨️ พิมพ์ QR ทั้งหมด
             </button>
-            <button id="admin-delete-all-btn" data-action="admin-delete-all-assets"
-              style="background:#fee2e2; color:#dc2626; border:1px solid #fca5a5; border-radius:8px; padding:7px 14px; font-size:0.85rem; font-weight:600; cursor:pointer;">
-              🗑️ ลบอุปกรณ์ทั้งหมด
-            </button>
+            <div style="display:inline-flex; border-left:1px solid #cbd5e1; padding-left:8px; margin-left:4px;">
+              <button id="admin-delete-all-btn" data-action="admin-delete-all-assets"
+                style="background:#fee2e2; color:#dc2626; border:1px solid #fca5a5; border-radius:8px; padding:7px 14px; font-size:0.85rem; font-weight:600; cursor:pointer;"
+                title="ลบข้อมูลอุปกรณ์ทั้งหมดในระบบ (เฉพาะ Admin)">
+                🗑️ ลบอุปกรณ์ทั้งหมด
+              </button>
+            </div>
           </div>
         </div>
         <div class="table-responsive" style="margin-top:14px;">
@@ -556,8 +540,7 @@
     </section>
 
     <!-- Modal ดูประวัติการตรวจสอบเฉพาะอุปกรณ์นั้น ๆ (Per-Asset History Modal) -->
-    <div id="asset-history-modal"
-      style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:8500; align-items:center; justify-content:center; padding:16px;">
+    <div id="asset-history-modal" class="safety-modal-overlay" style="display:none;">
       <div
         style="background:white; border-radius:16px; width:100%; max-width:680px; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 25px 60px rgba(0,0,0,0.4);">
         <!-- Modal Header -->
@@ -586,7 +569,7 @@
 
           <h4 style="font-size:0.92rem; color:#334155; margin:0 0 8px 0; font-weight:600;">📋 บันทึกประวัติการตรวจสอบย้อนหลัง</h4>
           <div class="table-responsive">
-            <table style="width:100%;">
+            <table class="mobile-card-table" style="width:100%;">
               <thead>
                 <tr>
                   <th style="width:40px; text-align:center;">#</th>
@@ -617,8 +600,7 @@
     </div>
 
     <!-- Modal บันทึกผลการซ่อมเสร็จสิ้น (Repair Complete Modal) -->
-    <div id="repair-complete-modal"
-      style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:8600; align-items:center; justify-content:center; padding:16px;">
+    <div id="repair-complete-modal" class="safety-modal-overlay" style="display:none; z-index:8600;">
       <div
         style="background:white; border-radius:18px; width:100%; max-width:480px; box-shadow:0 25px 60px rgba(0,0,0,0.4); overflow:hidden;">
         <div style="padding:18px 24px; background:linear-gradient(135deg, #059669, #047857); color:white;">
@@ -654,8 +636,7 @@
     </div>
 
     <!-- Modal แก้ไขหมายเหตุการตรวจเช็ก (Edit Inspection Note Modal) -->
-    <div id="edit-inspection-note-modal"
-      style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:8600; align-items:center; justify-content:center; padding:16px;">
+    <div id="edit-inspection-note-modal" class="safety-modal-overlay" style="display:none; z-index:8600;">
       <div
         style="background:white; border-radius:16px; width:100%; max-width:480px; box-shadow:0 25px 60px rgba(0,0,0,0.4); overflow:hidden; display:flex; flex-direction:column;">
         <div
@@ -701,8 +682,7 @@
     </div>
 
     <!-- Modal แก้ไขข้อมูลอุปกรณ์ (Edit Asset Modal) -->
-    <div id="edit-asset-modal" 
-      style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:8600; align-items:center; justify-content:center; padding:16px;">
+    <div id="edit-asset-modal" class="safety-modal-overlay" style="display:none; z-index:8600;">
       <div
         style="background:white; border-radius:16px; width:100%; max-width:540px; box-shadow:0 25px 60px rgba(0,0,0,0.4); overflow:hidden; max-height:90vh; display:flex; flex-direction:column;">
         <div
@@ -720,7 +700,7 @@
 
           <div style="margin-bottom:12px;">
             <label
-              style="font-weight:600; font-size:0.88rem; color:#1e293b; display:block; margin-bottom:4px;">รหัสอุปกรณ์
+              class="form-label-bold">รหัสอุปกรณ์
               (Asset ID):</label>
             <input type="text" id="edit-asset-id" required
               style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.9rem; box-sizing:border-box;">
@@ -731,7 +711,7 @@
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
             <div>
               <label
-                style="font-weight:600; font-size:0.88rem; color:#1e293b; display:block; margin-bottom:4px;">ประเภทอุปกรณ์:</label>
+                class="form-label-bold">ประเภทอุปกรณ์:</label>
               <select id="edit-asset-type" required
                 style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.9rem; background:white; box-sizing:border-box;">
                 <option value="ถังดับเพลิงสีแดง">ถังดับเพลิงสีแดง</option>
@@ -741,7 +721,7 @@
             </div>
             <div>
               <label
-                style="font-weight:600; font-size:0.88rem; color:#1e293b; display:block; margin-bottom:4px;">สถานะอุปกรณ์:</label>
+                class="form-label-bold">สถานะอุปกรณ์:</label>
               <select id="edit-asset-status" required
                 style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.9rem; background:white; box-sizing:border-box;">
                 <option value="READY">✅ พร้อมใช้งาน</option>
@@ -753,31 +733,23 @@
 
           <div style="display:grid; grid-template-columns:2fr 1fr; gap:10px; margin-bottom:12px;">
             <div>
-              <label style="font-weight:600; font-size:0.88rem; color:#1e293b; display:block; margin-bottom:4px;">อาคาร
+              <label class="form-label-bold">อาคาร
                 / ตึก:</label>
               <select id="edit-asset-building" required
                 style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.9rem; background:white; box-sizing:border-box;">
-                <option value="building_er_lower">อาคารอุบัติเหตุ (ชั้นล่าง)</option>
-                <option value="building_er_upper">อาคารอุบัติเหตุ (ชั้นบน)</option>
-                <option value="building_hpc">อาคารส่งเสริมสุขภาพ</option>
-                <option value="building_ipd">อาคารผู้ป่วยใน (IPD)</option>
-                <option value="building_nisit">อาคารนิสิตคุณากร (Covid 19)</option>
-                <option value="building_opd_dm">ตึกแก้วกัลยา (ผู้ป่วยนอก OPD)</option>
-                <option value="building_pharma_rehab">อาคารเวชศาสตร์ฟื้นฟู-โภชนาการ-คลังยา-จ่ายกลาง</option>
-                <option value="building_thai_med">อาคารแพทย์แผนไทย</option>
-                <option value="building_canteen">อาคารโรงอาหาร</option>
+                <!-- อาคารจะถูก render โดย renderBuildingDropdowns() จาก BUILDING_OPTIONS ใน constants.js -->
               </select>
             </div>
             <div>
               <label
-                style="font-weight:600; font-size:0.88rem; color:#1e293b; display:block; margin-bottom:4px;">ชั้นที่ติดตั้ง:</label>
+                class="form-label-bold">ชั้นที่ติดตั้ง:</label>
               <input type="number" id="edit-asset-floor" value="1" min="1" max="5" required
                 style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.9rem; box-sizing:border-box;">
             </div>
           </div>
 
           <div style="margin-bottom:16px;">
-            <label style="font-weight:600; font-size:0.88rem; color:#1e293b; display:block; margin-bottom:4px;">ตำแหน่ง
+            <label class="form-label-bold">ตำแหน่ง
               / จุดติดตั้งระบุชัดเจน:</label>
             <input type="text" id="edit-asset-location" required placeholder="เช่น หน้าห้องเอกซเรย์, โถงทางเดินกลาง"
               style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.9rem; box-sizing:border-box;">
@@ -797,8 +769,7 @@
     </div>
 
     <!-- Modal แก้ไขคู่มือขั้นตอนวิธีการตรวจ (Edit Inspection Guide Modal) -->
-    <div id="edit-guide-modal" 
-      style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:8600; align-items:center; justify-content:center; padding:16px;">
+    <div id="edit-guide-modal" class="safety-modal-overlay" style="display:none; z-index:8600;">
       <div
         style="background:white; border-radius:16px; width:100%; max-width:680px; box-shadow:0 25px 60px rgba(0,0,0,0.4); overflow:hidden; max-height:90vh; display:flex; flex-direction:column;">
         <div
@@ -854,8 +825,7 @@
     </div>
 
     <!-- modal แสดง QR ป้ายตรวจเช็กความปลอดภัย -->
-    <div id="qr-modal"
-      style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:8000; align-items:center; justify-content:center; padding:12px;">
+    <div id="qr-modal" class="safety-modal-overlay" style="display:none; z-index:8000;">
       <div
         style="background:white; border-radius:16px; padding:24px 20px; text-align:center; max-width:380px; width:100%; box-shadow:0 20px 60px rgba(0,0,0,0.4); max-height:92vh; overflow-y:auto;">
         <h3 id="qr-modal-title" style="margin:0 0 12px; font-size:1.05rem; color:#0f172a;">ป้ายตรวจเช็ก QR ประจำจุด</h3>
@@ -896,7 +866,7 @@
     <section id="tab-history" class="tab-content">
       <div class="card">
         <div
-          style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          class="flex-between-wrap" style="margin-bottom:12px;">
           <div>
             <h3 style="margin:0;">📋 สมุดบันทึกประวัติการตรวจสอบทั้งหมด (Audit Trail)</h3>
             <p style="font-size:0.82rem; color:#64748b; margin:4px 0 0;">
@@ -915,7 +885,7 @@
           </div>
         </div>
         <div class="table-responsive">
-          <table>
+          <table class="mobile-card-table">
             <thead>
               <tr>
                 <th style="width:40px; text-align:center;">#</th>
@@ -1198,7 +1168,7 @@
         <!-- รายการบัญชีผู้ใช้และการยืนยันตัวตน -->
         <div style="margin-top:24px;">
           <div
-            style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+            class="flex-between-wrap" style="margin-bottom:12px;">
             <h4 style="margin:0; color:#0f172a; font-size:1.05rem; display:flex; align-items:center; gap:8px;">
               <span>📋 ทะเบียนผู้ใช้งานในระบบ & ตรวจสอบการยืนยันตัวตน</span>
             </h4>
@@ -1560,6 +1530,30 @@
   </div>
 
   <script type="module" src="app.js?v=1.0.0"></script>
+  <!-- Mobile Bottom Navigation Bar (แสดงเฉพาะบนหน้าจอมือถือ <= 768px) -->
+  <nav id="mobile-bottom-nav" class="mobile-bottom-nav no-print" aria-label="เมนูหลักมือถือ">
+    <button type="button" class="mobile-nav-item active" data-tab="dashboard" data-action="switch-tab" data-param="dashboard">
+      <i data-lucide="home" class="mobile-nav-icon"></i>
+      <span>หน้าหลัก</span>
+    </button>
+    <button type="button" class="mobile-nav-item" data-tab="scanner" data-action="switch-tab" data-param="scanner">
+      <i data-lucide="qr-code" class="mobile-nav-icon"></i>
+      <span>สแกน QR</span>
+    </button>
+    <button type="button" class="mobile-nav-item" data-tab="assets" data-action="switch-tab" data-param="assets">
+      <i data-lucide="clipboard-list" class="mobile-nav-icon"></i>
+      <span>อุปกรณ์</span>
+    </button>
+    <button type="button" class="mobile-nav-item" data-tab="history" data-action="switch-tab" data-param="history">
+      <i data-lucide="history" class="mobile-nav-icon"></i>
+      <span>ประวัติ</span>
+    </button>
+    <button type="button" class="mobile-nav-item" data-tab="report" data-action="switch-tab" data-param="report">
+      <i data-lucide="file-text" class="mobile-nav-icon"></i>
+      <span>รายงาน</span>
+    </button>
+  </nav>
+
 </body>
 
 </html>

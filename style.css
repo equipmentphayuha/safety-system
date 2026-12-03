@@ -36,6 +36,215 @@ body {
   min-height: 100vh;
 }
 
+/* ============================================== */
+/* Login Screen Guard (Full page modal)           */
+/* ============================================== */
+.login-screen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 50%, #004d40 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Sarabun', sans-serif;
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+
+.login-screen-overlay.hidden {
+  display: none !important;
+}
+
+.login-screen-card {
+  background: white;
+  border-radius: 16px;
+  padding: 40px 36px;
+  width: 100%;
+  max-width: 400px;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.4);
+  text-align: center;
+}
+
+.login-screen-card h2 {
+  margin: 0 0 4px;
+  color: #0f172a;
+  font-size: 1.3rem;
+}
+
+.login-screen-card p.login-subtitle {
+  margin: 0 0 24px;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+.login-screen-error {
+  display: none;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #dc2626;
+  padding: 10px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 0.85rem;
+}
+
+.login-screen-form {
+  text-align: left;
+}
+
+.login-screen-form label {
+  font-size: 0.85rem;
+  color: #374151;
+  font-weight: 600;
+  display: block;
+}
+
+.login-screen-form input {
+  width: 100%;
+  padding: 10px 12px;
+  margin: 6px 0 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-family: 'Sarabun', sans-serif;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.login-screen-form input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(0, 105, 92, 0.15);
+}
+
+.login-screen-btn {
+  width: 100%;
+  padding: 12px;
+  background: #004d40;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-family: 'Sarabun', sans-serif;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.login-screen-btn:hover {
+  background: #00695c;
+}
+
+.login-screen-footer-note {
+  margin-top: 20px;
+  font-size: 0.78rem;
+  color: #94a3b8;
+}
+
+/* ============================================== */
+/* Utility Classes (DRY & Common Layouts)         */
+/* ============================================== */
+.flex-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.flex-between-wrap {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.flex-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.flex-center-gap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.flex-wrap-gap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.inline-flex-gap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.text-center {
+  text-align: center;
+}
+
+.text-muted-sm {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.form-label-bold {
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: #1e293b;
+  display: block;
+  margin-bottom: 4px;
+}
+
+/* Building Navigation Quick Switcher Buttons */
+.bldg-nav-btn {
+  background: #ffffff;
+  color: #0f766e;
+  border: 1px solid #cbd5e1;
+  border-radius: 20px;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.bldg-nav-btn:hover {
+  background: #f0fdfa;
+  border-color: #0f766e;
+  transform: translateY(-1px);
+}
+
+.bldg-nav-btn.active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+  box-shadow: 0 2px 5px rgba(2, 132, 199, 0.35);
+}
+
+/* Base Modal Overlay for App-wide Modals */
+.safety-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 8500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 1;
+}
+
+.safety-modal-overlay.hidden {
+  display: none !important;
+}
+
 /* User Status Bar - Liquid Glass Banner */
 .user-bar {
   background: rgba(255, 255, 255, 0.75);
@@ -65,118 +274,156 @@ body {
   backdrop-filter: blur(4px);
 }
 
-/* Header - Modern Glass Sheen */
-header {
-  background: linear-gradient(135deg, rgba(0, 77, 64, 0.95) 0%, rgba(0, 105, 92, 0.88) 100%);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  color: white;
-  padding: 24px 16px 20px 16px;
-  text-align: center;
-  box-shadow: 0 8px 32px rgba(0, 77, 64, 0.2);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
-  position: relative;
-  overflow: hidden;
+/* Modern Vector Icon Sizing */
+.icon-sm {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.2;
+  vertical-align: -2px;
+  flex-shrink: 0;
 }
-header::before {
-  content: '';
-  position: absolute;
-  top: -50%;
-  left: -20%;
-  width: 140%;
-  height: 200%;
-  background: radial-gradient(circle, rgba(255,255,255,0.08) 0%, transparent 60%);
-  pointer-events: none;
+
+.btn-primary-sm {
+  background: var(--primary) !important;
+  color: #ffffff !important;
+  border-color: var(--primary) !important;
+}
+.btn-primary-sm:hover {
+  background: var(--primary-dark) !important;
+}
+
+/* Header - Modern Clean SaaS Topbar */
+header {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--text);
+  padding: 14px 20px 10px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+  position: relative;
+}
+.header-top-row {
+  max-width: 1080px;
+  margin: 0 auto 12px auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.header-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.header-logo-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25);
+  flex-shrink: 0;
 }
 header h1 {
-  margin: 0 0 6px 0;
-  font-size: 1.45rem;
+  margin: 0;
+  font-size: 1.25rem;
   font-weight: 800;
-  letter-spacing: 0.3px;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  color: #0f172a;
+  letter-spacing: -0.2px;
 }
 header p {
-  margin: 0 0 14px 0;
-  font-size: 0.88rem;
-  opacity: 0.92;
+  margin: 2px 0 0 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
   font-weight: 400;
 }
 
 .officer-badge {
-  background: rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: #f1f5f9;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 16px;
-  border-radius: 9999px;
+  padding: 6px 12px;
+  border-radius: 10px;
   font-size: 0.82rem;
-  margin-bottom: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+  color: #334155;
+  border: 1px solid #e2e8f0;
 }
 
 .btn-sm {
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  color: var(--primary);
-  border-radius: 9999px;
-  padding: 5px 13px;
-  font-size: 0.78rem;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  backdrop-filter: blur(8px);
 }
 .btn-sm:hover {
-  background: #ffffff;
+  background: #f8fafc;
+  border-color: #94a3b8;
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
 }
 .btn-sm.btn-danger {
-  background: rgba(254, 226, 226, 0.9);
-  color: var(--danger);
-  border-color: rgba(254, 202, 202, 0.8);
+  background: #fef2f2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+.btn-sm.btn-danger:hover {
+  background: #fee2e2;
 }
 
-/* Navigation Tabs - Floating Glass Pills */
+/* Navigation Tabs - Clean Modern Segmented Pills */
 .nav-tabs {
   display: flex;
-  justify-content: center;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 6px;
   flex-wrap: wrap;
-  padding: 6px;
-  max-width: 1100px;
+  padding: 4px 0 2px 0;
+  max-width: 1080px;
   margin: 0 auto;
 }
 .tab-btn {
-  background: rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  color: white;
-  padding: 8px 16px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #475569;
+  padding: 8px 14px;
   cursor: pointer;
-  border-radius: 9999px;
-  font-size: 0.88rem;
+  border-radius: 10px;
+  font-size: 0.86rem;
   font-weight: 600;
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   white-space: nowrap;
 }
 .tab-btn:hover {
-  background: rgba(255, 255, 255, 0.28);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  background: #f1f5f9;
+  color: #0f172a;
 }
 .tab-btn.active {
-  background: #ffffff;
-  color: var(--primary-dark);
+  background: #0f766e;
+  color: #ffffff;
   font-weight: 700;
-  border-color: #ffffff;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18), 0 0 15px rgba(255, 255, 255, 0.3);
-  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.22);
+}
+.tab-btn-admin {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #0f172a;
 }
 
 @media (max-width: 768px) {
@@ -284,6 +531,13 @@ main {
 .stat.repair span { color: var(--repair); }
 .stat.fail span { color: var(--danger); }
 .stat.rate span { color: var(--secondary); }
+
+.kpi-subtext {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin-top: 4px;
+  font-weight: 500;
+}
 
 /* Map Controls */
 .map-controls {
@@ -781,6 +1035,176 @@ tr:hover {
 .btn-action-delete:hover { background: #fca5a5; color: #991b1b; }
 
 /* ============================================== */
+/* Mobile Bottom Navigation Bar (Native App Style)*/
+/* ============================================== */
+.mobile-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  body {
+    padding-bottom: 78px;
+  }
+
+  /* ซ่อนแถบแท็บด้านบนบนมือถือ เพื่อใช้ Bottom Nav แทน */
+  header .nav-tabs {
+    display: none;
+  }
+
+  .header-top-row {
+    margin-bottom: 0;
+  }
+
+  .mobile-bottom-nav {
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100vw;
+    max-width: 100%;
+    box-sizing: border-box;
+    height: 66px;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid #e2e8f0;
+    box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.06);
+    z-index: 4000;
+    padding: 4px 6px env(safe-area-inset-bottom, 4px) 6px;
+  }
+
+  .mobile-nav-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    background: transparent;
+    border: none;
+    color: #64748b;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 6px 4px;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .mobile-nav-icon {
+    width: 20px;
+    height: 20px;
+    stroke-width: 2;
+  }
+
+  .mobile-nav-item.active {
+    color: #0f766e;
+    background: #ecfdf5;
+    font-weight: 700;
+  }
+
+  .mobile-nav-item.active .mobile-nav-icon {
+    stroke-width: 2.5;
+  }
+
+  /* KPI Grid 2 คอลัมน์กะทัดรัดบนมือถือ */
+  .kpi-container {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  .kpi-container .stat.rate {
+    grid-column: span 2;
+  }
+  .stat {
+    padding: 12px 10px;
+    border-radius: 14px;
+  }
+  .stat span {
+    font-size: 1.65rem;
+  }
+
+  /* ป้องกันกระดาษรายงาน A4 (21cm) ดันหน้าจอมือถือจนล้น */
+  #executive-report-container,
+  #report-content-body {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* ============================================== */
+/* Mobile Card Table (History & Audit Trail)      */
+/* ============================================== */
+@media (max-width: 640px) {
+  .table-responsive:has(.mobile-card-table) {
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    overflow-x: visible;
+  }
+
+  .mobile-card-table,
+  .mobile-card-table tbody,
+  .mobile-card-table tr,
+  .mobile-card-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .mobile-card-table thead {
+    display: none;
+  }
+
+  .mobile-card-table tbody tr {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+
+  .mobile-card-table tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px dashed #f1f5f9;
+    text-align: right !important;
+    font-size: 0.85rem !important;
+    width: 100% !important;
+  }
+
+  .mobile-card-table tbody td:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .mobile-card-table tbody td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    color: #64748b;
+    font-size: 0.78rem;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .mobile-card-table tbody td[data-label="#"] {
+    display: none;
+  }
+
+  .mobile-card-table .img-thumb {
+    width: 56px;
+    height: 56px;
+    border-radius: 8px;
+  }
+}
+
+/* ============================================== */
 /* Mobile & Tablet Optimizations */
 /* ============================================== */
 @media (max-width: 768px) {
@@ -799,13 +1223,23 @@ tr:hover {
   }
 
   header {
-    padding: 18px 12px 14px 12px;
+    padding: 12px 10px 10px 10px;
   }
   header h1 {
-    font-size: 1.35rem;
+    font-size: 1.15rem;
+    margin: 0 0 2px 0;
   }
-  header p {
-    font-size: 0.85rem;
+  header p.header-desc {
+    display: none; /* ซ่อนคำบรรยายยาวบนหน้าจอมือถือเพื่อประหยัดพื้นที่ */
+  }
+  .officer-badge {
+    padding: 4px 10px;
+    font-size: 0.75rem;
+    margin-bottom: 8px;
+  }
+  .officer-badge .btn-sm {
+    padding: 3px 8px;
+    font-size: 0.72rem;
   }
 
   /* Form & Touch Targets */

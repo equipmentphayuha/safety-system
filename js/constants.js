@@ -1,6 +1,23 @@
 // js/constants.js
 // การตั้งค่าผังอาคารและ Metadata ประจำโรงพยาบาลพยุหะคีรี
 
+/**
+ * รายการอาคารทั้งหมด — Single Source of Truth
+ * ใช้ renderBuildingDropdowns() ใน app.js เพื่อ populate ทุก <select> อาคาร
+ * อย่าเพิ่ม/แก้รายชื่ออาคารที่ HTML ตรง ๆ — แก้ที่นี่จุดเดียว
+ */
+export const BUILDING_OPTIONS = [
+  { value: 'building_er_lower',    label: 'อาคารอุบัติเหตุ (ชั้นล่าง)',                        emoji: '🏢', defaultSelected: true  },
+  { value: 'building_er_upper',    label: 'อาคารอุบัติเหตุ (ชั้นบน)',                           emoji: '🏢', defaultSelected: false },
+  { value: 'building_hpc',         label: 'อาคารส่งเสริมสุขภาพ (HPC)',                          emoji: '🏥', defaultSelected: false },
+  { value: 'building_ipd',         label: 'อาคารผู้ป่วยใน (IPD)',                               emoji: '🛏️', defaultSelected: false },
+  { value: 'building_nisit',       label: 'อาคารนิสิตคุณากร (Covid 19)',                        emoji: '🩺', defaultSelected: false },
+  { value: 'building_opd_dm',      label: 'ตึกแก้วกัลยา (ผู้ป่วยนอก OPD)',                     emoji: '🏥', defaultSelected: false },
+  { value: 'building_pharma_rehab',label: 'อาคารเวชศาสตร์ฟื้นฟู-โภชนาการ-คลังยา-จ่ายกลาง',   emoji: '💊', defaultSelected: false },
+  { value: 'building_thai_med',    label: 'อาคารแพทย์แผนไทย',                                  emoji: '🌿', defaultSelected: false },
+  { value: 'building_canteen',     label: 'อาคารโรงอาหาร',                                     emoji: '🍲', defaultSelected: false },
+];
+
 export const floorConfigs = {
   building_hpc: {
     name: 'อาคารส่งเสริมสุขภาพ',
@@ -150,4 +167,84 @@ export function extractAssetIdFromScan(scannedText) {
 
   // 2. กรณีเป็นรหัสอุปกรณ์โดยตรง
   return text;
+}
+
+// ==========================================
+// 3. Data Schema Versioning & Soft Delete Helpers
+// ==========================================
+export const DATA_SCHEMA_VERSION = "2.0";
+
+/**
+ * ตรวจสอบว่าอุปกรณ์ยังเปิดใช้งานอยู่หรือไม่ (ไม่ถูก Soft Delete หรือจำหน่ายออก)
+ */
+export function isAssetActive(asset) {
+  if (!asset || typeof asset !== 'object') return false;
+  return asset.isDeleted !== true && asset.status !== 'DECOMMISSIONED';
+}
+
+/**
+ * ปรับโครงสร้างข้อมูลอุปกรณ์ (Migration / Normalization) ให้สอดคล้องกับ Schema ล่าสุดเสมอ
+ * ป้องกันฟิลด์เป็น undefined เมื่อโหลดไฟล์สำรองรุ่นเก่า (v1.0 หรือไม่มี schemaVersion)
+ */
+export function normalizeAssetRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const assetId = String(raw.assetId || '').trim();
+  if (!assetId) return null;
+
+  const isDeleted = Boolean(raw.isDeleted === true || raw.status === 'DECOMMISSIONED');
+  let status = raw.status || 'READY';
+  if (isDeleted) {
+    status = 'DECOMMISSIONED';
+  } else if (!['READY', 'REPAIRING', 'ISSUE'].includes(status)) {
+    status = 'READY';
+  }
+
+  return {
+    ...raw,
+    assetId,
+    type: cleanAssetType(raw.type),
+    buildingId: raw.buildingId || 'building_er_lower',
+    building: raw.building || floorConfigs[raw.buildingId]?.name || 'อาคารอุบัติเหตุ (ชั้นล่าง)',
+    floor: Number.isFinite(Number(raw.floor)) && Number(raw.floor) > 0 ? Number(raw.floor) : 1,
+    location: raw.location ? String(raw.location).trim() : '-',
+    status,
+    isDeleted,
+    deletedAt: isDeleted ? (raw.deletedAt || null) : null,
+    deletedBy: isDeleted ? (raw.deletedBy || null) : null,
+    previousStatus: isDeleted ? (raw.previousStatus || 'READY') : null,
+    lastChecked: raw.lastChecked || null,
+    lastInspector: raw.lastInspector || null
+  };
+}
+
+/**
+ * ตรวจสอบและอัปเกรดโครงสร้างไฟล์ JSON สำรอง (Backup Payload Migration)
+ * รองรับทั้งไฟล์เก่าที่ไม่มี schemaVersion (v1.0) และไฟล์รุ่นปัจจุบัน (v2.0)
+ */
+export function migrateBackupPayload(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.assets)) {
+    throw new Error('รูปแบบไฟล์ JSON ไม่ถูกต้อง (ไม่พบรายการ assets)');
+  }
+
+  const sourceVersion = data.schemaVersion ? String(data.schemaVersion) : '1.0';
+  const normalizedAssets = data.assets
+    .map(item => normalizeAssetRecord(item))
+    .filter(Boolean);
+
+  const normalizedLogs = Array.isArray(data.inspection_logs)
+    ? data.inspection_logs.filter(l => l && typeof l === 'object').map(log => ({
+        ...log,
+        id: log.id || `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        assetId: String(log.assetId || '').trim(),
+        status: log.status || 'READY',
+        notes: log.notes ?? '-'
+      }))
+    : [];
+
+  return {
+    schemaVersion: DATA_SCHEMA_VERSION,
+    migratedFrom: sourceVersion,
+    assets: normalizedAssets,
+    inspection_logs: normalizedLogs
+  };
 }
