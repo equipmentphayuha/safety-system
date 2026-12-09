@@ -1,4 +1,8 @@
 import { storageService } from './js/storage-service.js';
+import { formatThaiFullDate, validateForm, deduplicateAssets, compressImageFile, readFileAsDataURL } from './js/utils.js';
+import { initDashboardController, renderHistoryTable, renderBuildingDropdowns, updateDashboardUI, renderTechRoutingList, renderDashboardAssetChips } from './js/dashboard-controller.js';
+import { initInspectionController } from './js/inspection-controller.js';
+export { formatThaiFullDate, validateForm, renderHistoryTable, renderBuildingDropdowns, updateDashboardUI };
 // app.js
 // ระบบตรวจสอบความปลอดภัยถังดับเพลิงและไฟฉุกเฉิน โรงพยาบาลพยุหะคีรี (Phayuha Hospital Safety)
 
@@ -123,17 +127,6 @@ initScannerController({
   onScanned: (id) => handleScanned(id)
 });
 
-// ฟังก์ชันแปลงวันที่ให้เป็นรูปแบบภาษาไทยทางการ เช่น "8 กันยายน พ.ศ. 2569"
-export function formatThaiFullDate(dateObj = new Date()) {
-  const thaiMonths = [
-    "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
-    "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
-  ];
-  const d = dateObj.getDate();
-  const m = thaiMonths[dateObj.getMonth()];
-  const y = dateObj.getFullYear() + 543;
-  return `วันที่ ${d} ${m} พ.ศ. ${y}`;
-}
 window.formatThaiFullDate = formatThaiFullDate;
 
 // ล้างค่าเก่าใน localStorage ที่อาจมีตำแหน่งติดมาในวงเล็บโดยอัตโนมัติ
@@ -190,58 +183,6 @@ let inspectionLogs = [];
 initModalManager();
 export { showAppModal };
 
-// ฟังก์ชันช่วยจัดการ Inline Form Validation
-export function validateForm(formElement) {
-  if (!formElement) return true;
-  let isValid = true;
-
-  // 1. ล้างสถานะ Error เดิม
-  formElement.querySelectorAll('.field-error-msg').forEach(el => el.textContent = '');
-  formElement.querySelectorAll('input, select, textarea').forEach(el => {
-    el.classList.remove('input-error-border');
-  });
-
-  // 2. ตรวจสอบช่องบังคับกรอก (data-required)
-  const requiredInputs = formElement.querySelectorAll('[data-required]');
-  requiredInputs.forEach(input => {
-    const errorEl = document.getElementById(`${input.id}-error`);
-    const val = input.value.trim();
-
-    if (!val) {
-      isValid = false;
-      input.classList.add('input-error-border');
-      if (errorEl) errorEl.textContent = input.getAttribute('data-required') || 'กรุณากรอกข้อมูลในช่องนี้';
-      return;
-    }
-
-    // 3. ตรวจสอบ Pattern เพิ่มเติม (data-pattern)
-    const pattern = input.getAttribute('data-pattern');
-    if (pattern) {
-      const regex = new RegExp(pattern);
-      if (!regex.test(val)) {
-        isValid = false;
-        input.classList.add('input-error-border');
-        if (errorEl) {
-          errorEl.textContent = input.getAttribute('data-pattern-msg') || 'รูปแบบข้อมูลไม่ถูกต้อง';
-        }
-      }
-    }
-  });
-
-  // 4. ลบขอบแดงทันทีเมื่อผู้ใช้เริ่มพิมพ์แก้ไข
-  requiredInputs.forEach(input => {
-    if (!input.dataset.validationBound) {
-      input.dataset.validationBound = 'true';
-      input.addEventListener('input', () => {
-        input.classList.remove('input-error-border');
-        const err = document.getElementById(`${input.id}-error`);
-        if (err) err.textContent = '';
-      });
-    }
-  });
-
-  return isValid;
-}
 window.validateForm = validateForm;
 
 // ประกาศบน window ทันทีตั้งแต่ต้นไฟล์ เพื่อให้โมดูลอื่นเข้าถึงได้ตลอดเวลา
@@ -268,47 +209,7 @@ Object.defineProperty(window, 'inspectionLogs', {
   configurable: true
 });
 
-export function renderHistoryTable() {
-  const tbody = document.getElementById('history-rows');
-  if (!tbody) return;
-  tbody.innerHTML = "";
 
-  const filterStatus = document.getElementById('history-filter-status')?.value || '';
-  const keyword = (document.getElementById('history-search')?.value || '').toLowerCase();
-
-  let logs = [...inspectionLogs];
-
-  // กรองตามสถานะ
-  if (filterStatus) logs = logs.filter(l => l.status === filterStatus);
-  // กรองตามรหัสอุปกรณ์
-  if (keyword) logs = logs.filter(l => l.assetId?.toLowerCase().includes(keyword));
-
-  if (logs.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:#64748b; padding:20px;">ไม่พบรายการที่ตรงกัน</td></tr>`;
-    return;
-  }
-
-  logs.slice(0, 100).forEach((log, index) => {
-    const isPass = log.status === 'READY';
-    const tr = document.createElement('tr');
-    const logId = log.id || '';
-    tr.innerHTML = `
-      <td data-label="#" style="text-align:center; color:#94a3b8; font-size:0.8rem; width:40px;">${index + 1}</td>
-      <td data-label="วัน-เวลา" style="font-size:0.82rem;">${log.timestampStr || log.timestampISO || '-'}</td>
-      <td data-label="รหัสอุปกรณ์"><b>${log.assetId}</b></td>
-      <td data-label="ผู้ตรวจเช็ก" style="font-size:0.82rem;">${log.inspector || '-'}</td>
-      <td data-label="สถานะ"><span class="badge ${isPass ? 'badge-ready' : 'badge-issue'}">${isPass ? '✅ ปกติ' : '⚠️ ชำรุด'}</span></td>
-      <td data-label="หลักฐาน">${log.photoURL ? `<a href="${log.photoURL}" target="_blank"><img class="img-thumb" src="${log.photoURL}" alt="ภาพหลักฐาน"></a>` : '-'}</td>
-      <td data-label="หมายเหตุ" style="font-size:0.82rem;">${log.notes || '-'}</td>
-      <td data-label="จัดการ" style="text-align:center;">
-        <button type="button" class="btn-sm" style="background:#f0fdfa; color:#0f766e; border:1px solid #99f6e4; border-radius:6px; padding:4px 8px; font-size:0.78rem; cursor:pointer; font-weight:600; display:inline-flex; align-items:center; gap:2px;" onclick="openEditInspectionNoteModal('${logId}')" title="แก้ไขหมายเหตุ">
-          ✏️ แก้ไข
-        </button>
-      </td>
-    `;
-    tbody.appendChild(tr);
-  });
-}
 
 // ==========================================
 let map = null;
@@ -443,35 +344,6 @@ window.loginScreenSubmit = async function () {
 };
 
 // Render building dropdown options dynamically from constants.js (Single Source of Truth)
-export function renderBuildingDropdowns() {
-  const mapSelect = document.getElementById('map-mode-select');
-  if (mapSelect) {
-    mapSelect.innerHTML = '<option value="campus">🌐 ภาพรวมโรงพยาบาลพยุหะคีรี (GPS Campus View)</option>';
-    BUILDING_OPTIONS.forEach(opt => {
-      const optionEl = document.createElement('option');
-      optionEl.value = opt.value;
-      optionEl.textContent = `${opt.emoji} ${opt.label}`;
-      if (opt.defaultSelected) optionEl.selected = true;
-      mapSelect.appendChild(optionEl);
-    });
-  }
-
-  ['reg-building-select', 'edit-asset-building'].forEach(selectId => {
-    const sel = document.getElementById(selectId);
-    if (!sel) return;
-    const currentVal = sel.value;
-    sel.innerHTML = '';
-    BUILDING_OPTIONS.forEach(opt => {
-      const optionEl = document.createElement('option');
-      optionEl.value = opt.value;
-      optionEl.textContent = opt.label;
-      sel.appendChild(optionEl);
-    });
-    if (currentVal && Array.from(sel.options).some(o => o.value === currentVal)) {
-      sel.value = currentVal;
-    }
-  });
-}
 window.renderBuildingDropdowns = renderBuildingDropdowns;
 
 // กด Enter ใน input ก็ submit ได้
@@ -633,25 +505,7 @@ window.switchTab = function (tabId) {
 };
 
 // ==========================================
-// ฟังก์ชันคัดกรองข้อมูลอุปกรณ์ที่ซ้ำซ้อน และปรับปรุงชื่อประเภทให้อยู่ในมาตรฐานเดียวกัน
-function deduplicateAssets(list) {
-  if (!Array.isArray(list)) return [];
-  const map = new Map();
-  for (const rawItem of list) {
-    const item = normalizeAssetRecord(rawItem);
-    if (!item || !item.assetId) continue;
-    const key = item.assetId.trim().toUpperCase();
-    if (!map.has(key)) {
-      map.set(key, item);
-    } else {
-      // หากพบซ้ำ ให้เลือกล่าสุดหรือที่มีข้อมูลสมบูรณ์กว่า
-      const existing = map.get(key);
-      const chosen = (item.lastChecked && (!existing.lastChecked || item.lastChecked > existing.lastChecked)) ? item : existing;
-      map.set(key, chosen);
-    }
-  }
-  return Array.from(map.values());
-}
+
 
 // 2. จัดการข้อมูลอุปกรณ์ (Assets Initialization)
 // ==========================================
@@ -821,54 +675,19 @@ function checkUrlScanParam() {
 }
 
 // อัปเดตข้อมูลสรุป Dashboard & KPIs
-export function updateDashboardUI() {
-  const activeAssets = assetsList.filter(isAssetActive);
-  const total = activeAssets.length;
-  const ready = activeAssets.filter(a => a.status === 'READY').length;
-  const repairing = activeAssets.filter(a => a.status === 'REPAIRING').length;
-  const issue = activeAssets.filter(a => a.status === 'ISSUE').length;
-  const checkedThisMonth = activeAssets.filter(a => a.lastChecked).length;
-  const coverageRate = total > 0 ? Math.round((checkedThisMonth / total) * 100) : 0;
-
-  const totalEl = document.getElementById('total-count');
-  const readyEl = document.getElementById('ready-count');
-  const repairEl = document.getElementById('repair-count');
-  const issueEl = document.getElementById('issue-count');
-  const rateEl = document.getElementById('coverage-rate');
-
-  if (totalEl) totalEl.innerText = total;
-  if (readyEl) readyEl.innerText = ready;
-  if (repairEl) repairEl.innerText = repairing;
-  if (issueEl) issueEl.innerText = issue;
-  if (rateEl) rateEl.innerText = `${coverageRate}%`;
-
-  const totalSub = document.getElementById('total-subtext');
-  const readySub = document.getElementById('ready-subtext');
-  const repairSub = document.getElementById('repair-subtext');
-  const issueSub = document.getElementById('issue-subtext');
-  const rateSub = document.getElementById('coverage-subtext');
-
-  if (totalSub) totalSub.innerText = `${total} จุดทั่ว รพ.`;
-  if (readySub) {
-    const readyPct = total > 0 ? Math.round((ready / total) * 100) : 0;
-    readySub.innerText = `คิดเป็น ${readyPct}% ของทั้งหมด`;
-  }
-  if (repairSub) {
-    repairSub.innerText = repairing > 0 ? `⚡ อยู่ระหว่างดำเนินการ ${repairing} จุด` : 'ไม่มีอุปกรณ์ค้างซ่อม';
-  }
-  if (issueSub) {
-    issueSub.innerText = issue > 0 ? `⚠️ ต้องรีบแก้ไข ${issue} จุด` : '✨ ไม่มีจุดชำรุด';
-  }
-  if (rateSub) {
-    rateSub.innerText = `ตรวจแล้ว ${checkedThisMonth}/${total} จุด`;
-  }
-}
-
 // ==========================================
 // 3. แผนที่ Leaflet (Campus + 6 Floor Plans)
 // ==========================================
 
 // Map Controller ถูกแยกไปที่ ./js/map-controller.js แล้ว
+initDashboardController({
+  getAssetsList: () => assetsList,
+  getInspectionLogs: () => inspectionLogs,
+  getCurrentMapMode: () => currentMapMode,
+  getMap: () => map,
+  getMarkers: () => markers
+});
+
 initMapController({
   getAssetsList: () => assetsList,
   setAssetsList: (val) => { assetsList = val; },
@@ -935,133 +754,9 @@ window.switchMapViewMode = function (mode) {
   }
 };
 
-function renderTechRoutingList() {
-  const listEl = document.getElementById('tech-routing-list');
-  if (!listEl) return;
 
-  const currentAssets = currentMapMode === 'campus'
-    ? assetsList.filter(a => isAssetActive(a) && a.campusCoord)
-    : assetsList.filter(a => isAssetActive(a) && a.buildingId === currentMapMode);
 
-  if (currentAssets.length === 0) {
-    listEl.innerHTML = `
-      <div style="text-align:center; padding:32px; color:#94a3b8; font-size:0.9rem; background:#f8fafc; border-radius:10px; border:1px dashed #cbd5e1;">
-        📭 ยังไม่มีจุดตรวจเช็กที่บันทึกพิกัดในโซนนี้
-      </div>`;
-    return;
-  }
 
-  const bldgName = floorConfigs[currentMapMode]?.name || 'ภาพรวมโรงพยาบาล';
-  let html = `
-    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center;">
-      <div style="font-size:0.86rem; font-weight:700; color:#0f766e;">
-        📋 เส้นทางเดินตรวจแนะนำ: ${bldgName} (${currentAssets.length} จุด)
-      </div>
-      <div style="font-size:0.75rem; color:#64748b;">
-        เรียงลำดับจากจุดใกล้เคียง
-      </div>
-    </div>
-    <div style="display:flex; flex-direction:column; gap:8px;">
-  `;
-
-  currentAssets.forEach((item, idx) => {
-    const isReady = item.status === 'READY';
-    const statusBadge = isReady 
-      ? '<span style="background:#dcfce7; color:#15803d; border:1px solid #86efac; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:12px;">✅ ปกติ</span>'
-      : '<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:12px;">⚠️ ชำรุด/รอตรวจ</span>';
-    
-    const lastCheckedStr = item.lastChecked 
-      ? new Date(item.lastChecked).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' })
-      : 'ยังไม่เคยตรวจ';
-
-    html += `
-      <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; box-shadow:0 1px 3px rgba(0,0,0,0.03);">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <span style="background:#0f766e; color:#fff; font-size:0.78rem; font-weight:800; padding:3px 8px; border-radius:6px; min-width:24px; text-align:center;">
-            #${idx + 1}
-          </span>
-          <div>
-            <div style="font-size:0.9rem; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:6px;">
-              ${item.assetId} ${statusBadge}
-            </div>
-            <div style="font-size:0.78rem; color:#475569; margin-top:2px;">
-              ${item.type || ''} • 📍 ${item.location || '-'}
-            </div>
-            <div style="font-size:0.72rem; color:#94a3b8; margin-top:1px;">
-              ตรวจล่าสุด: ${lastCheckedStr} ${item.lastInspector ? 'โดย ' + item.lastInspector : ''}
-            </div>
-          </div>
-        </div>
-        <div style="display:flex; gap:6px; align-items:center;">
-          <button type="button" class="btn-sm" onclick="showAssetHistoryModal('${item.assetId}')"
-            style="background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; border-radius:6px; padding:5px 10px; font-size:0.78rem; cursor:pointer;">
-            📜 ดูประวัติ
-          </button>
-          <button type="button" class="btn-sm" onclick="openInspectionForm('${item.assetId}')"
-            style="background:#00695c; color:#fff; border:none; border-radius:6px; padding:5px 12px; font-size:0.78rem; font-weight:700; cursor:pointer;">
-            📝 ตรวจเช็ก
-          </button>
-        </div>
-      </div>
-    `;
-  });
-
-  html += '</div>';
-  listEl.innerHTML = html;
-}
-
-// ฟังก์ชันแสดงการ์ดลำดับอุปกรณ์ประจำโซน/อาคารปัจจุบัน
-function renderDashboardAssetChips() {
-  const chipsContainer = document.getElementById('dashboard-asset-chips');
-  const countEl = document.getElementById('dashboard-zone-count');
-  if (!chipsContainer) return;
-
-  const currentAssets = currentMapMode === 'campus'
-    ? assetsList.filter(a => isAssetActive(a) && a.campusCoord)
-    : assetsList.filter(a => isAssetActive(a) && a.buildingId === currentMapMode);
-
-  if (countEl) countEl.innerText = currentAssets.length;
-  chipsContainer.innerHTML = '';
-
-  if (currentAssets.length === 0) {
-    chipsContainer.innerHTML = '<span style="font-size:0.82rem; color:#94a3b8;">ยังไม่มีอุปกรณ์ที่ระบุพิกัดในอาคารนี้</span>';
-    return;
-  }
-
-  currentAssets.forEach((item, idx) => {
-    const isReady = item.status === 'READY';
-    const chip = document.createElement('div');
-    chip.style.cssText = `
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 6px 10px; border-radius: 6px; font-size: 0.8rem;
-      background: ${isReady ? '#f0fdf4' : '#fef2f2'};
-      border: 1px solid ${isReady ? '#bbf7d0' : '#fecaca'};
-      color: #1e293b; cursor: pointer; transition: all 0.2s;
-    `;
-    chip.title = `คลิกเพื่อซูมดู [${item.assetId}] ${item.location || ''}`;
-    chip.innerHTML = `
-      <span style="background:${isReady ? '#16a34a' : '#dc2626'}; color:white; font-size:0.7rem; font-weight:700; padding:1px 6px; border-radius:4px;">#${idx + 1}</span>
-      <b>${item.assetId}</b>
-      <span style="color:#64748b; font-size:0.75rem;">(${item.location || '-'})</span>
-    `;
-
-    chip.onmouseenter = () => chip.style.transform = 'translateY(-2px)';
-    chip.onmouseleave = () => chip.style.transform = 'translateY(0)';
-    chip.onclick = () => {
-      // ซูมและเปิด popup ของหมุดตัวนี้
-      const marker = markers[idx];
-      if (marker && map) {
-        if (currentMapMode === 'campus' && item.campusCoord) {
-          map.setView([item.campusCoord.lat, item.campusCoord.lng], 19);
-        } else if (item.floorCoord) {
-          map.setView(item.floorCoord, 1);
-        }
-        marker.openPopup();
-      }
-    };
-    chipsContainer.appendChild(chip);
-  });
-}
 
 window.locateUserGPS = function () {
   if (currentMapMode !== 'campus') {
@@ -1329,267 +1024,34 @@ window.stopScanner = function () {
 // ==========================================
 // 5. จัดการแบบฟอร์มตรวจสอบ (Dynamic Checklist)
 // ==========================================
-// เปิดหน้าแบบฟอร์มตรวจเช็ก (สำหรับเจ้าหน้าที่ที่ผ่านการ Login แล้ว)
-window.openInspectionForm = function (assetId) {
-  if (!requireLogin('บันทึกผลการตรวจ')) return;
-  const asset = assetsList.find(a => a.assetId && a.assetId.toLowerCase() === assetId.toLowerCase());
-  if (!asset) {
-    alert(`ไม่พบอุปกรณ์รหัส "${assetId}" ในระบบ กรุณาตรวจสอบหรือลงทะเบียนใหม่`);
-    return;
-  }
-  if (!isAssetActive(asset)) {
-    alert(`⚠️ อุปกรณ์รหัส "${asset.assetId}" อยู่ในสถานะยกเลิกใช้งาน (Decommissioned)\nกรุณาให้ผู้ดูแลระบบกู้คืนอุปกรณ์ก่อนบันทึกผลการตรวจ`);
-    return;
-  }
+initInspectionController({
+  getAssetsList: () => assetsList,
+  getInspectionLogs: () => inspectionLogs,
+  getCurrentOfficer: () => currentOfficer,
+  setCurrentOfficer: (val) => { currentOfficer = val; },
+  getCurrentUserRole: () => getVerifiedRole(),
+  requireLogin,
+  saveUserSession,
+  switchTab,
+  updateDashboardUI,
+  renderMapPins,
+  renderHistoryTable,
+  isFirebaseReady,
+  db,
+  storage,
+  collection,
+  addDoc,
+  doc,
+  updateDoc,
+  serverTimestamp,
+  ref,
+  uploadBytes,
+  getDownloadURL
+});
 
-  switchTab('scanner');
 
-  document.getElementById('inspect-id').value = asset.assetId;
-  document.getElementById('inspect-title').innerText = `ตรวจเช็ก: ${asset.assetId}`;
-  document.getElementById('inspect-desc').innerText = `ประเภท: ${asset.type} | ตำแหน่ง: ${asset.building} - ${asset.location}`;
 
-  // เติมชื่อและตำแหน่งช่างผู้ตรวจเช็กอัตโนมัติ (สามารถแก้ไขได้)
-  const nameInput = document.getElementById('inspect-inspector-name');
-  const roleInput = document.getElementById('inspect-inspector-role');
-  if (nameInput && roleInput) {
-    if (!nameInput.value) {
-      const savedOfficer = currentOfficer || localStorage.getItem('hospital_safety_officer_name') || '';
-      nameInput.value = getCleanName(savedOfficer);
-      roleInput.value = (currentUserRole === 'admin' ? 'ผู้ดูแลระบบ (Admin)' : 'ช่างเทคนิคผู้ตรวจเช็ก');
-    }
-  }
 
-  // เรนเดอร์ฟอร์มตรวจเช็กตามประเภทอุปกรณ์แบบ Dynamic Checklist
-  renderDynamicChecklist(asset, 'dynamic-checklist-container');
-
-  document.getElementById('inspection-form-card').classList.remove('hidden');
-  document.getElementById('inspection-form-card').scrollIntoView({ behavior: 'smooth' });
-};
-
-// จุดรับผลการสแกน (ฉลาดแยกแยะ: ถ้า Login อยู่แล้ว -> เปิดฟอร์มตรวจทันที, ถ้าเป็น Guest/คนนอก -> แสดงหน้ารายงานประวัติก่อน)
-window.handleScanned = function (rawInput) {
-  if (!rawInput) return;
-  const assetId = extractAssetIdFromScan(rawInput);
-  const asset = assetsList.find(a => a.assetId && a.assetId.toLowerCase() === assetId.toLowerCase());
-  if (!asset) {
-    alert(`ไม่พบอุปกรณ์รหัส "${assetId}" ในระบบ กรุณาตรวจสอบหรือลงทะเบียนใหม่`);
-    return;
-  }
-
-  const session = getSession();
-  const isLoggedIn = (session && session.officer && currentUserRole !== 'guest');
-
-  if (isLoggedIn && isAssetActive(asset)) {
-    // เจ้าหน้าที่เข้าสู่ระบบแล้วและอุปกรณ์ยังใช้งานอยู่ -> เปิดหน้าบันทึกตรวจเช็กทันที
-    window.openInspectionForm(assetId);
-  } else {
-    // คนนอก / ยังไม่ล็อกอิน -> แสดงการ์ดข้อมูลประวัติและการรับรองก่อน พร้อมปุ่มกดเข้าตรวจเช็ก
-    window.showAssetHistoryModal(asset.assetId);
-  }
-};
-
-// บันทึกผลการตรวจเช็ก (รองรับทั้ง Offline Queue และ Online Cloud Firestore)
-const inspectForm = document.getElementById('inspection-form');
-if (inspectForm) {
-  inspectForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!requireLogin('บันทึกผลการตรวจเช็ก')) return;
-    const btn = document.getElementById('btn-save-inspect');
-    btn.innerText = "กำลังบันทึกข้อมูล...";
-    btn.disabled = true;
-
-    try {
-      const assetId = document.getElementById('inspect-id').value;
-      const assetIndex = assetsList.findIndex(a => a.assetId === assetId);
-      if (assetIndex === -1) throw new Error("ไม่พบข้อมูลอุปกรณ์");
-
-      // รวบรวมผลการตรวจจากฟอร์ม Dynamic Checklist
-      const checkResult = collectDynamicChecklistResults('dynamic-checklist-container');
-      const isPass = checkResult.isPass;
-      const checkDetails = checkResult.details;
-      const urgency = checkResult.urgency || (isPass ? 'NORMAL' : 'MEDIUM');
-
-      const notes = document.getElementById('inspect-notes').value || "-";
-      const photoFile = document.getElementById('inspect-photo').files[0];
-      let photoURL = "";
-
-      // จัดการภาพถ่าย: บีบอัดภาพก่อนเพื่อป้องกันไฟล์ใหญ่
-      let optimizedFile = null;
-      if (photoFile) {
-        btn.innerText = "กำลังประมวลผลรูปภาพ...";
-        optimizedFile = await compressImageFile(photoFile, 1024, 0.75);
-
-        if (navigator.onLine && isFirebaseReady() && storage) {
-          try {
-            btn.innerText = "กำลังอัปโหลดรูปภาพขึ้น Cloud Storage...";
-            const storageRef = ref(storage, `inspections/${assetId}_${Date.now()}.jpg`);
-            const uploadRes = await uploadBytes(storageRef, optimizedFile);
-            photoURL = await getDownloadURL(uploadRes.ref);
-          } catch (storageErr) {
-            console.warn("Firebase Storage upload failed, falling back to local compressed data URL:", storageErr);
-            photoURL = await readFileAsDataURL(optimizedFile);
-          }
-        } else {
-          photoURL = await readFileAsDataURL(optimizedFile);
-        }
-      }
-
-      // ดึงชื่อช่างที่กรอกจากแบบฟอร์ม
-      const inspectorName = getCleanName(document.getElementById('inspect-inspector-name')?.value.trim() || 'นายสุวิทย์ พวงสมบัติ');
-      const inspectorRole = document.getElementById('inspect-inspector-role')?.value.trim() || 'นายช่างเทคนิค';
-      currentOfficer = inspectorName;
-      saveUserSession(currentOfficer, currentUserRole);
-
-      const now = new Date();
-      const logEntry = {
-        id: `LOG_${Date.now()}`,
-        assetId: assetId,
-        inspector: inspectorName,
-        status: isPass ? "READY" : "ISSUE",
-        urgency: urgency,
-        details: checkDetails,
-        notes: notes,
-        photoURL: photoURL,
-        timestampStr: now.toLocaleString('th-TH'),
-        timestampISO: now.toISOString()
-      };
-
-      // 1. เพิ่มเข้า Inspection Logs ในเครื่องทันที
-      inspectionLogs.unshift(logEntry);
-      storageService.set('pyh_inspection_logs', inspectionLogs);
-
-      // 2. อัปเดตสถานะใน Assets List ในเครื่องทันที
-      assetsList[assetIndex].status = isPass ? "READY" : "ISSUE";
-      assetsList[assetIndex].lastChecked = now.toISOString();
-      assetsList[assetIndex].lastInspector = inspectorName;
-      assetsList[assetIndex].lastPhoto = photoURL;
-      assetsList[assetIndex].urgency = urgency;
-      storageService.set('pyh_assets_data', assetsList);
-
-      // 3. จัดการบันทึกขึ้นคลาวด์ หรือเข้าคิวออฟไลน์ (Offline-First)
-      const isOnline = navigator.onLine && isFirebaseReady() && db;
-      if (isOnline) {
-        try {
-          await addDoc(collection(db, "inspection_logs"), {
-            ...logEntry,
-            timestamp: serverTimestamp()
-          });
-
-          if (assetsList[assetIndex].firestoreId) {
-            await updateDoc(doc(db, "assets", assetsList[assetIndex].firestoreId), {
-              status: isPass ? "READY" : "ISSUE",
-              lastChecked: serverTimestamp(),
-              lastInspector: inspectorName,
-              lastPhoto: photoURL,
-              urgency: urgency
-            });
-          }
-        } catch (cloudErr) {
-          console.warn("Cloud save failed, queueing offline task:", cloudErr);
-          enqueueOfflineInspection({
-            logEntry,
-            assetFirestoreId: assetsList[assetIndex].firestoreId,
-            assetUpdate: {
-              status: isPass ? "READY" : "ISSUE",
-              lastCheckedISO: now.toISOString(),
-              lastInspector: inspectorName,
-              lastPhoto: photoURL,
-              urgency: urgency
-            }
-          });
-        }
-      } else {
-        // ออฟไลน์อยู่ -> บันทึกลง Offline Queue
-        enqueueOfflineInspection({
-          logEntry,
-          assetFirestoreId: assetsList[assetIndex].firestoreId,
-          assetUpdate: {
-            status: isPass ? "READY" : "ISSUE",
-            lastCheckedISO: now.toISOString(),
-            lastInspector: inspectorName,
-            lastPhoto: photoURL,
-            urgency: urgency
-          }
-        });
-      }
-
-      const statusMsg = isPass ? "✅ บันทึกผลการตรวจเช็กเรียบร้อย อุปกรณ์พร้อมใช้งาน" : "⚠️ อุปกรณ์ชำรุด บันทึกแจ้งซ่อมเข้าสู่ระบบเรียบร้อย";
-      const offlineMsg = !isOnline ? "\n(💾 บันทึกในเครื่องแบบออฟไลน์แล้ว ระบบจะซิงก์ขึ้นคลาวด์อัตโนมัติเมื่อต่อเน็ต)" : "";
-      alert(statusMsg + offlineMsg);
-
-      inspectForm.reset();
-      document.getElementById('inspection-form-card').classList.add('hidden');
-      updateDashboardUI();
-      renderMapPins();
-      renderHistoryTable();
-      switchTab('dashboard');
-
-    } catch (err) {
-      alert("เกิดข้อผิดพลาดในการบันทึก: " + err.message);
-    } finally {
-      btn.innerText = "บันทึกผลการตรวจสอบ";
-      btn.disabled = false;
-    }
-  });
-}
-
-// บีบอัดภาพก่อนจัดเก็บ เพื่อความรวดเร็วและป้องกัน LocalStorage / Memory ล้น
-function compressImageFile(file, maxWidth = 1024, quality = 0.75) {
-  return new Promise((resolve) => {
-    // ถ้าไม่ใช่รูปภาพ ให้คืนกลับตามเดิม
-    if (!file || !file.type.startsWith('image/')) {
-      resolve(file);
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        let width = img.width;
-        let height = img.height;
-
-        if (width > maxWidth) {
-          height = Math.round((height * maxWidth) / width);
-          width = maxWidth;
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              const compressedFile = new File([blob], file.name.replace(/\.[^/.]+$/, "") + ".jpg", {
-                type: 'image/jpeg',
-                lastModified: Date.now()
-              });
-              resolve(compressedFile);
-            } else {
-              resolve(file);
-            }
-          },
-          'image/jpeg',
-          quality
-        );
-      };
-      img.onerror = () => resolve(file);
-      img.src = e.target.result;
-    };
-    reader.onerror = () => resolve(file);
-    reader.readAsDataURL(file);
-  });
-}
-
-function readFileAsDataURL(file) {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = (e) => resolve(e.target.result);
-    reader.readAsDataURL(file);
-  });
-}
 
 // ==========================================
 // ========================================== //
@@ -1862,7 +1324,7 @@ window.showAssetHistoryModal = function (assetId) {
     if (!isAssetActive(asset)) {
       statusBadge.innerHTML = '<span style="color:#475569;">🗄️ ยกเลิกใช้งาน / จำหน่ายออก (DECOMMISSIONED)</span>';
     } else if (asset.status === 'READY') {
-      statusBadge.innerHTML = '<span style="color:#16a34a;">🟢 ปกติ พร้อมใช้งาน (READY)</span>';
+      statusBadge.innerHTML = '<span style="color:#16a34a;">● ปกติ พร้อมใช้งาน (READY)</span>';
     } else if (asset.status === 'REPAIRING') {
       statusBadge.innerHTML = '<span style="color:#d97706;">🔧 อยู่ระหว่างส่งซ่อม (REPAIRING)</span>';
     } else {

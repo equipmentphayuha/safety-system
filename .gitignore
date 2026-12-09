@@ -4,3 +4,7 @@ potrace/
 test.*
 test_*.*
 inkscape_actions.txt
+
+node_modules/
+test-results/
+playwright-report/

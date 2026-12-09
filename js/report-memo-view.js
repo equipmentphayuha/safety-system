@@ -349,7 +349,7 @@ export function renderOfficialMemo(appContext) {
     <div class="memo-paper" style="padding-top:${memoMargins.top}cm; padding-bottom:${memoMargins.bottom}cm; padding-left:${memoMargins.left}cm; padding-right:${memoMargins.right}cm; line-height:${memoLineSpacing};" oninput="saveMemoEdits()">
       
       <div class="memo-header-top">
-        <img src="garuda.svg" alt="ตราครุฑ" class="memo-garuda-img">
+        <img src="assets/garuda.svg" alt="ตราครุฑ" class="memo-garuda-img">
         <div class="memo-title-banner">
           <h1 style="font-size:${memoFontConfig.title || 29}pt;">บันทึกข้อความ</h1>
         </div>

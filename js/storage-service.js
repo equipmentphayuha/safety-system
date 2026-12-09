@@ -7,10 +7,17 @@ class StorageService {
     this._memoryCache = new Map();
   }
 
+  _hasLocalStorage() {
+    return typeof localStorage !== 'undefined' && localStorage !== null;
+  }
+
   // ดึงข้อมูล (Memory -> LocalStorage Fallback)
   get(key, defaultValue = null) {
     if (this._memoryCache.has(key)) {
       return this._memoryCache.get(key);
+    }
+    if (!this._hasLocalStorage()) {
+      return defaultValue;
     }
     try {
       const raw = localStorage.getItem(key);
@@ -32,6 +39,7 @@ class StorageService {
   // บันทึกข้อมูลลงทั้ง Memory Cache และ LocalStorage
   set(key, value) {
     this._memoryCache.set(key, value);
+    if (!this._hasLocalStorage()) return;
     try {
       if (value === null || value === undefined) {
         localStorage.removeItem(key);
@@ -48,6 +56,7 @@ class StorageService {
   // ลบข้อมูล
   remove(key) {
     this._memoryCache.delete(key);
+    if (!this._hasLocalStorage()) return;
     try {
       localStorage.removeItem(key);
     } catch (e) {}

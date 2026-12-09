@@ -2,15 +2,15 @@
 // Service Worker สำหรับ Phayuha Hospital Safety
 // รองรับการทำงานแบบ Offline First (แคชภาพผังอาคาร, สไตล์ชีต, และสคริปต์หลัก)
 
-const CACHE_NAME = 'phayuha-hospital-safety-v1.5.6';
+const CACHE_NAME = 'phayuha-hospital-safety-v1.5.7';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  './style.css?v=1.0.0',
-  './js/ui-utilities.css?v=1.0.0',
+  './style.css',
+  './js/ui-utilities.css',
   './firebase-config.js',
-  './app.js?v=1.0.0',
+  './app.js',
   './js/constants.js',
   './js/auth.js',
   './js/checklist-config.js',
@@ -29,21 +29,24 @@ const PRECACHE_ASSETS = [
   './js/modal-manager.js',
   './js/events.js',
   './js/storage-service.js',
+  './js/utils.js',
+  './js/dashboard-controller.js',
+  './js/inspection-controller.js',
   './moph_logo.svg',
   './moph_192.png',
   './moph_512.png',
-  './garuda.png',
+  './assets/garuda.svg',
   './initial_assets.json',
   // ผังอาคารทั้ง 9 โซน
-  './maps/hpc_floorplan.webp?v=1.0.0',
-  './maps/ipd_floorplan.webp?v=1.0.0',
-  './maps/nisit_floorplan.webp?v=1.0.0',
-  './maps/er_upper_floorplan.webp?v=1.0.0',
-  './maps/er_lower_floorplan.webp?v=1.0.0',
-  './maps/opd_dm_floorplan.webp?v=1.0.0',
-  './maps/pharma_rehab_floorplan.webp?v=1.0.0',
-  './maps/thai_med_floorplan.webp?v=1.0.0',
-  './maps/canteen_floorplan.webp?v=1.0.0'
+  './maps/hpc_floorplan.webp',
+  './maps/ipd_floorplan.webp',
+  './maps/nisit_floorplan.webp',
+  './maps/er_upper_floorplan.webp',
+  './maps/er_lower_floorplan.webp',
+  './maps/opd_dm_floorplan.webp',
+  './maps/pharma_rehab_floorplan.webp',
+  './maps/thai_med_floorplan.webp',
+  './maps/canteen_floorplan.webp'
 ];
 
 // ติดตั้ง Service Worker และบันทึก Pre-cache ทันที

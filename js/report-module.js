@@ -9,6 +9,7 @@ import {
 } from '../firebase-config.js';
 import { reportBuildingMetadata } from './report-constants.js';
 import { getCleanName, cleanAssetType } from './constants.js';
+import { formatThaiFullDate } from './utils.js';
 import {
   toThaiNumerals,
   computeReportStats,
@@ -35,20 +36,7 @@ import {
   printExecutiveReport as _printExecutiveReport
 } from './report-memo-view.js';
 
-// Fallback helpers for standalone module access
-function formatThaiFullDate(dateObj = new Date()) {
-  if (typeof window.formatThaiFullDate === 'function') {
-    return window.formatThaiFullDate(dateObj);
-  }
-  const thaiMonths = [
-    "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
-    "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
-  ];
-  const d = dateObj.getDate();
-  const m = thaiMonths[dateObj.getMonth()];
-  const y = dateObj.getFullYear() + 543;
-  return `วันที่ ${d} ${m} พ.ศ. ${y}`;
-}
+
 
 function requireLogin(actionName = 'ดำเนินการนี้') {
   if (typeof window.requireLogin === 'function') {
