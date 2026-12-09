@@ -2,7 +2,7 @@
 // Service Worker สำหรับ Phayuha Hospital Safety
 // รองรับการทำงานแบบ Offline First (แคชภาพผังอาคาร, สไตล์ชีต, และสคริปต์หลัก)
 
-const CACHE_NAME = 'phayuha-hospital-safety-v1.5.7';
+const CACHE_NAME = 'phayuha-hospital-safety-202612090435';
 
 const PRECACHE_ASSETS = [
   './',

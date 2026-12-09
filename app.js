@@ -446,7 +446,7 @@ window.switchTab = function (tabId) {
   currentUserRole = effectiveRole;
 
   // Block Guest from switching to restricted tabs
-  if ((effectiveRole === 'guest' || !effectiveRole) && !['dashboard', 'history'].includes(tabId)) {
+  if ((effectiveRole === 'guest' || !effectiveRole) && !['dashboard', 'history', 'scanner'].includes(tabId)) {
     tabId = 'dashboard';
   }
   // Block non-admin from switching to admin or backup tabs via Console
@@ -583,6 +583,10 @@ export async function initAssets() {
         inspectionLogs = [];
         snapshot.forEach(d => inspectionLogs.push({ id: d.id, ...d.data() }));
         renderHistoryTable();
+        const histModal = document.getElementById('asset-history-modal');
+        if (histModal && !histModal.classList.contains('hidden') && window._currentHistoryModalAssetId) {
+          window.showAssetHistoryModal(window._currentHistoryModalAssetId);
+        }
       });
 
       // ซิงก์สถานะตราประทับและคำสั่งการดิจิทัล (Digital Signatures) ทั้ง 3 ฝ่ายจาก Firestore แบบ Realtime
@@ -1303,6 +1307,7 @@ window.adminDeleteAllAssets = adminDeleteAllAssets;
 let _currentModalAssetId = null;
 
 window.showAssetHistoryModal = function (assetId) {
+  window._currentHistoryModalAssetId = assetId;
   const asset = assetsList.find(a => a.assetId?.toLowerCase() === assetId?.toLowerCase());
   const modal = document.getElementById('asset-history-modal');
   const titleEl = document.getElementById('asset-modal-title');

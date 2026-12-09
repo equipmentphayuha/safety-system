@@ -153,15 +153,19 @@ function bindInspectionFormSubmit() {
         timestampISO: now.toISOString()
       };
 
+      const stripBase64 = (url) => (typeof url === 'string' && url.startsWith('data:image/') ? '' : url);
+
       inspectionLogs.unshift(logEntry);
-      storageService.set('pyh_inspection_logs', inspectionLogs);
+      const logsForStorage = inspectionLogs.slice(0, 100).map(l => ({ ...l, photoURL: stripBase64(l.photoURL) }));
+      storageService.set('pyh_inspection_logs', logsForStorage);
 
       assetsList[assetIndex].status = isPass ? "READY" : "ISSUE";
       assetsList[assetIndex].lastChecked = now.toISOString();
       assetsList[assetIndex].lastInspector = inspectorName;
       assetsList[assetIndex].lastPhoto = photoURL;
       assetsList[assetIndex].urgency = urgency;
-      storageService.set('pyh_assets_data', assetsList);
+      const assetsForStorage = assetsList.map(a => ({ ...a, lastPhoto: stripBase64(a.lastPhoto) }));
+      storageService.set('pyh_assets_data', assetsForStorage);
 
       const isOnline = navigator.onLine && ctx.isFirebaseReady() && ctx.db;
       const offlinePayload = {
