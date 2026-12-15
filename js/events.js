@@ -202,3 +202,50 @@ function handleAction(action, param, elem, event) {
       console.warn('Unhandled data-action:', action);
   }
 }
+
+// ============================================================================
+// Background Push Notification Registration (FCM)
+// ============================================================================
+const VAPID_PUBLIC_KEY = 'BNJvjNV_zM7XKC36rXp8HUpQqdBeZUpC56s2lOKwjDt6K5g59sXx3-cipcp8_voXy_HykRqKxyo080oODyH_oVw';
+
+/**
+ * ลงทะเบียนเครื่องมือถือเพื่อรับแจ้งเตือนแบบ Background Push (แม้ปัดปิดแอป)
+ */
+export async function registerBackgroundPush(user) {
+  if (!user || !('serviceWorker' in navigator) || !('Notification' in window)) return;
+  if (typeof firebase === 'undefined' || typeof firebase.messaging !== 'function') return;
+
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') return;
+
+    const registration = await navigator.serviceWorker.register('./firebase-messaging-sw.js');
+    const messaging = firebase.messaging();
+
+    const token = await messaging.getToken({
+      vapidKey: VAPID_PUBLIC_KEY,
+      serviceWorkerRegistration: registration
+    });
+
+    if (token && typeof db !== 'undefined') {
+      await db.collection('admin_push_tokens').doc(token).set({
+        uid: user.uid,
+        email: user.email || '',
+        token: token,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+  } catch (error) {
+    console.error('ลงทะเบียนรับแจ้งเตือนไม่สำเร็จ:', error);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (typeof firebase !== 'undefined' && typeof firebase.auth === 'function') {
+    firebase.auth().onAuthStateChanged((user) => {
+      if (user) {
+        registerBackgroundPush(user);
+      }
+    });
+  }
+});

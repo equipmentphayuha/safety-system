@@ -270,3 +270,127 @@ export function renderDashboardAssetChips() {
     chipsContainer.appendChild(chip);
   });
 }
+
+/**
+ * คำนวณความพร้อมใช้งาน (Availability KPI) แยกตามหน่วยงาน/อาคาร
+ * และจัดอันดับจุดเสี่ยงจากประวัติการซ่อม
+ * @param {Array} assets - รายการครุภัณฑ์ทั้งหมด
+ * @param {Array} repairTickets - ประวัติใบแจ้งซ่อมทั้งหมด
+ */
+export function generateExecutiveRiskAnalytics(assets = [], repairTickets = []) {
+  const deptStats = {};
+  const assetRepairCount = {};
+  const brokenStatuses = ['ชำรุด', 'รอซ่อม', 'ไม่พร้อมใช้งาน', 'broken', 'repair'];
+
+  repairTickets.forEach(ticket => {
+    if (!ticket.assetId) return;
+    assetRepairCount[ticket.assetId] = (assetRepairCount[ticket.assetId] || 0) + 1;
+  });
+
+  let totalAll = 0;
+  let totalReady = 0;
+
+  assets.forEach(asset => {
+    const dept = asset.department || asset.zone || asset.floorplan || 'ไม่ระบุหน่วยงาน';
+    if (!deptStats[dept]) {
+      deptStats[dept] = { department: dept, total: 0, ready: 0, broken: 0, warning: 0 };
+    }
+
+    const isBroken = asset.status && brokenStatuses.includes(String(asset.status).toLowerCase());
+    deptStats[dept].total++;
+    totalAll++;
+
+    if (isBroken) {
+      deptStats[dept].broken++;
+    } else {
+      deptStats[dept].ready++;
+      totalReady++;
+    }
+
+    if (!isBroken && asset.nextInspectionDate) {
+      const nextDate = asset.nextInspectionDate.toDate
+        ? asset.nextInspectionDate.toDate()
+        : new Date(asset.nextInspectionDate);
+      const daysLeft = Math.ceil((nextDate - new Date()) / (1000 * 60 * 60 * 24));
+      if (daysLeft <= 30) deptStats[dept].warning++;
+    }
+  });
+
+  const departmentKPIs = Object.values(deptStats).map(item => ({
+    ...item,
+    availabilityRate: item.total > 0 ? Number(((item.ready / item.total) * 100).toFixed(1)) : 100
+  })).sort((a, b) => a.availabilityRate - b.availabilityRate);
+
+  const highRiskAssets = assets.map(asset => {
+    const id = asset.assetId || asset.id;
+    const repairs = assetRepairCount[id] || 0;
+    const isBroken = asset.status && brokenStatuses.includes(String(asset.status).toLowerCase());
+    const riskScore = (isBroken ? 50 : 0) + (repairs * 15);
+    return {
+      id,
+      name: asset.name || id,
+      location: asset.location || asset.zone || asset.floorplan || '-',
+      repairs,
+      status: asset.status || 'ปกติ',
+      riskScore
+    };
+  })
+    .filter(a => a.riskScore > 0)
+    .sort((a, b) => b.riskScore - a.riskScore)
+    .slice(0, 5);
+
+  const overallAvailability = totalAll > 0 ? Number(((totalReady / totalAll) * 100).toFixed(2)) : 100;
+
+  return {
+    overallAvailability,
+    totalAssets: totalAll,
+    totalReady,
+    totalBroken: totalAll - totalReady,
+    departmentKPIs,
+    highRiskAssets
+  };
+}
+
+/**
+ * เรนเดอร์ตาราง KPI และรายการจุดเสี่ยงลงหน้าเว็บ
+ */
+export function renderExecutiveRiskUI(analyticsData) {
+  const tbody = document.getElementById('deptKpiTableBody');
+  if (tbody && analyticsData?.departmentKPIs) {
+    tbody.innerHTML = analyticsData.departmentKPIs.map(d => {
+      const badgeClass = d.availabilityRate >= 98 ? 'kpi-pass'
+        : d.availabilityRate >= 90 ? 'kpi-warn' : 'kpi-fail';
+      return `
+        <tr>
+          <td>${d.department}</td>
+          <td style="text-align:center;">${d.total}</td>
+          <td style="text-align:center; color:#f87171;">${d.broken}</td>
+          <td style="text-align:center; color:#fbbf24;">${d.warning}</td>
+          <td style="text-align:right;">
+            <span class="kpi-badge ${badgeClass}">${d.availabilityRate}%</span>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  const riskContainer = document.getElementById('highRiskListContainer');
+  if (riskContainer && analyticsData?.highRiskAssets) {
+    if (analyticsData.highRiskAssets.length === 0) {
+      riskContainer.innerHTML = '<p style="color:#94a3b8; font-size:13px;">ไม่พบอุปกรณ์ที่มีความเสี่ยงซ้ำซากในรอบนี้</p>';
+    } else {
+      riskContainer.innerHTML = analyticsData.highRiskAssets.map((item, idx) => `
+        <div class="risk-item">
+          <div>
+            <strong>#${idx + 1} ${item.name}</strong> (${item.id})<br>
+            <span style="color:#94a3b8; font-size:12px;">จุดติดตั้ง: ${item.location} | สถานะ: ${item.status}</span>
+          </div>
+          <div style="text-align:right;">
+            <span style="color:#f87171; font-weight:bold;">เสีย ${item.repairs} ครั้ง</span><br>
+            <span style="font-size:11px; color:#cbd5e1;">Risk Score: ${item.riskScore}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+}

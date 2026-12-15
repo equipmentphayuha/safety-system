@@ -1558,6 +1558,215 @@
     </button>
   </nav>
 
+  <!-- Quick QR Repair Report Modal -->
+  <div id="qrRepairModal" class="qr-repair-overlay" style="display: none;">
+    <div class="qr-repair-card">
+      <div class="qr-repair-header">
+        <div>
+          <span class="badge-urgent">แจ้งชำรุดด่วน (QR Quick Report)</span>
+          <h3 id="qrAssetName">กำลังโหลดข้อมูลอุปกรณ์...</h3>
+          <p id="qrAssetMeta" class="asset-meta">รหัส: - | จุดติดตั้ง: -</p>
+        </div>
+        <button type="button" class="btn-close-modal" onclick="closeQrRepairModal()">&times;</button>
+      </div>
+
+      <form id="qrRepairForm" class="qr-repair-body">
+        <input type="hidden" id="qrAssetId" name="assetId">
+        <input type="hidden" id="qrLocation" name="location">
+
+        <div class="form-group">
+          <label for="qrIssueType">อาการชำรุด / ปัญหาที่พบ <span class="req">*</span></label>
+          <select id="qrIssueType" name="issueType" required>
+            <option value="">-- เลือกอาการที่พบ --</option>
+            <option value="เกจวัดแรงดันตก / เข็มไม่อยู่ในโซนสีเขียว">เกจวัดแรงดันตก / เข็มไม่อยู่ในโซนสีเขียว</option>
+            <option value="สายฉีด / หัวฉีด / สลักนิรภัยชำรุด">สายฉีด / หัวฉีด / สลักนิรภัยชำรุด</option>
+            <option value="ไฟฉุกเฉินไม่ติด / แบตเตอรี่เสื่อม">ไฟฉุกเฉินไม่ติด / แบตเตอรี่เสื่อม</option>
+            <option value="ตัวเครื่องเปิดไม่ติด / หน้าจอแสดง Error">ตัวเครื่องเปิดไม่ติด / หน้าจอแสดง Error</option>
+            <option value="อุปกรณ์สูญหาย / สิ่งกีดขวางทางหนีไฟ">อุปกรณ์สูญหาย / สิ่งกีดขวางทางหนีไฟ</option>
+            <option value="อื่นๆ">อื่นๆ (ระบุในรายละเอียดเพิ่มเติม)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>ระดับความเร่งด่วน <span class="req">*</span></label>
+          <div class="priority-group">
+            <label class="priority-pill">
+              <input type="radio" name="priority" value="normal">
+              <span>ปกติ</span>
+            </label>
+            <label class="priority-pill">
+              <input type="radio" name="priority" value="high" checked>
+              <span>ด่วน (กระทบความพร้อมใช้)</span>
+            </label>
+            <label class="priority-pill urgent">
+              <input type="radio" name="priority" value="urgent">
+              <span>ฉุกเฉิน (เสี่ยงอันตราย)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="qrDescription">รายละเอียดเพิ่มเติม</label>
+          <textarea id="qrDescription" name="description" rows="2" placeholder="ระบุลักษณะอาการเพิ่มเติม (ถ้ามี)..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="qrPhotoInput">ภาพถ่ายหน้างาน (ถ้ามี)</label>
+          <div class="photo-upload-box" onclick="document.getElementById('qrPhotoInput').click()">
+            <input type="file" id="qrPhotoInput" accept="image/*" capture="environment" style="display: none;" onchange="handleQrPhotoPreview(this)">
+            <div id="qrPhotoPlaceholder">
+              <span style="font-size: 24px;">📷</span>
+              <p>แตะเพื่อถ่ายภาพ หรือเลือกรูปภาพ</p>
+            </div>
+            <img id="qrPhotoPreview" src="" alt="ตัวอย่างภาพถ่าย" style="display: none; max-height: 160px; border-radius: 8px; margin: 0 auto;">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="qrReporterName">ชื่อผู้แจ้ง <span class="req">*</span></label>
+            <input type="text" id="qrReporterName" name="reporterName" placeholder="เช่น พว.สมหญิง" required>
+          </div>
+          <div class="form-group">
+            <label for="qrReporterDept">หน่วยงาน / แผนก <span class="req">*</span></label>
+            <input type="text" id="qrReporterDept" name="reporterDept" placeholder="เช่น ER, IPD, OPD" required>
+          </div>
+        </div>
+
+        <div class="qr-repair-footer">
+          <button type="button" class="btn-secondary" onclick="closeQrRepairModal()">ยกเลิก</button>
+          <button type="submit" id="btnSubmitQrRepair" class="btn-danger-submit">ส่งใบแจ้งซ่อมทันที</button>
+        </div>
+      </form>
+
+      <div id="qrRepairSuccess" class="qr-success-box" style="display: none;">
+        <div class="success-icon">✓</div>
+        <h4>บันทึกใบแจ้งซ่อมเรียบร้อยแล้ว</h4>
+        <p>เลขที่ใบแจ้งซ่อม: <strong id="createdTicketId">-</strong></p>
+        <p class="sub-text">สถานะอุปกรณ์บนแผนผังถูกเปลี่ยนเป็น "รอซ่อม" และแจ้งเตือนทีมช่างแล้ว</p>
+        <button type="button" class="btn-primary" onclick="closeQrRepairModal()">ปิดหน้าต่าง</button>
+      </div>
+    </div>
+  </div>
+
+  <style>
+  .qr-repair-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.85);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 9999;
+    font-family: 'Sarabun', sans-serif;
+  }
+  .qr-repair-card {
+    background: #1e293b;
+    color: #f8fafc;
+    border: 1px solid #d4af37;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 480px;
+    max-height: 92vh;
+    overflow-y: auto;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.6);
+  }
+  .qr-repair-header {
+    padding: 18px 20px;
+    background: #0f172a;
+    border-bottom: 1px solid #334155;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .badge-urgent {
+    display: inline-block;
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+    border: 1px solid #ef4444;
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 99px;
+    margin-bottom: 6px;
+  }
+  .qr-repair-header h3 { margin: 0; font-size: 18px; color: #fbbf24; }
+  .asset-meta { margin: 4px 0 0; font-size: 13px; color: #94a3b8; }
+  .btn-close-modal { background: none; border: none; color: #94a3b8; font-size: 26px; line-height: 1; cursor: pointer; }
+  .qr-repair-body { padding: 18px 20px; }
+  .form-group { margin-bottom: 14px; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .form-group label { display: block; font-size: 13px; margin-bottom: 5px; color: #cbd5e1; }
+  .req { color: #ef4444; }
+  .qr-repair-body input[type="text"],
+  .qr-repair-body select,
+  .qr-repair-body textarea {
+    width: 100%;
+    padding: 10px 12px;
+    background: #0f172a;
+    border: 1px solid #475569;
+    border-radius: 8px;
+    color: #f8fafc;
+    font-size: 14px;
+    box-sizing: border-box;
+  }
+  .qr-repair-body input:focus,
+  .qr-repair-body select:focus,
+  .qr-repair-body textarea:focus { outline: none; border-color: #fbbf24; }
+  .priority-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .priority-pill input { display: none; }
+  .priority-pill span {
+    display: block;
+    text-align: center;
+    padding: 8px 4px;
+    background: #0f172a;
+    border: 1px solid #475569;
+    border-radius: 8px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .priority-pill input:checked + span { background: #d97706; border-color: #fbbf24; color: #fff; font-weight: bold; }
+  .priority-pill.urgent input:checked + span { background: #dc2626; border-color: #f87171; }
+  .photo-upload-box {
+    border: 1px dashed #64748b;
+    background: #0f172a;
+    border-radius: 10px;
+    padding: 14px;
+    text-align: center;
+    cursor: pointer;
+    color: #94a3b8;
+    font-size: 13px;
+  }
+  .qr-repair-footer { display: flex; gap: 10px; margin-top: 18px; }
+  .btn-secondary, .btn-danger-submit, .btn-primary {
+    flex: 1;
+    padding: 11px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    border: none;
+  }
+  .btn-secondary { background: #334155; color: #e2e8f0; }
+  .btn-danger-submit { background: #ef4444; color: #fff; }
+  .btn-danger-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+  .btn-primary { background: #d4af37; color: #0f172a; width: 100%; margin-top: 12px; }
+  .qr-success-box { padding: 28px 20px; text-align: center; }
+  .success-icon {
+    width: 54px;
+    height: 54px;
+    background: #10b981;
+    color: #fff;
+    border-radius: 50%;
+    font-size: 28px;
+    line-height: 54px;
+    margin: 0 auto 12px;
+  }
+  .sub-text { font-size: 13px; color: #94a3b8; }
+  </style>
+
 </body>
 
 </html>

@@ -105,6 +105,13 @@ service cloud.firestore {
       allow write: if isInspectorOrAdmin();
     }
 
+    // ใบแจ้งซ่อมผ่าน QR Quick Report: อนุญาตให้ทุกคนสร้างใบแจ้งซ่อมได้ แต่เฉพาะเจ้าหน้าที่ที่ล็อกอินเท่านั้นที่อ่าน/แก้ไขได้
+    match /repair_tickets/{ticketId} {
+      allow create: if request.resource.data.keys().hasAll(['assetId', 'issueType', 'reporterName', 'status'])
+                    && request.resource.data.status == 'pending';
+      allow read, update, delete: if isInspectorOrAdmin();
+    }
+
     // ปฏิเสธการเข้าถึงคอลเลกชันอื่นทั้งหมดโดยปริยาย (Deny by Default)
     match /{document=**} {
       allow read, write: if false;

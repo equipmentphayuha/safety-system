@@ -725,3 +725,98 @@ export function renderMapPins() {
   _ctx.renderDashboardAssetChips();
   _ctx.renderTechRoutingList();
 }
+
+/**
+ * ประเมินสถานะของอุปกรณ์เพื่อกำหนดสีหมุดบนแผนผัง
+ * @param {Object} asset - ข้อมูลครุภัณฑ์
+ * @returns {Object} { level: 'normal'|'warning'|'critical', className: string, label: string }
+ */
+export function evaluatePinStatus(asset) {
+  const brokenStatuses = ['ชำรุด', 'รอซ่อม', 'ไม่พร้อมใช้งาน', 'broken', 'repair'];
+  if (asset?.status && brokenStatuses.includes(String(asset.status).toLowerCase())) {
+    return {
+      level: 'critical',
+      className: 'pin-critical',
+      label: 'ชำรุด / รอซ่อม'
+    };
+  }
+
+  if (asset?.nextInspectionDate) {
+    const nextDate = asset.nextInspectionDate.toDate
+      ? asset.nextInspectionDate.toDate()
+      : new Date(asset.nextInspectionDate);
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    nextDate.setHours(0, 0, 0, 0);
+
+    const diffTime = nextDate - today;
+    const daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+    if (daysRemaining < 0) {
+      return {
+        level: 'critical',
+        className: 'pin-critical',
+        label: `เกินกำหนดตรวจ ${Math.abs(daysRemaining)} วัน`
+      };
+    }
+
+    if (daysRemaining <= 30) {
+      return {
+        level: 'warning',
+        className: 'pin-warning',
+        label: `ใกล้ถึงรอบตรวจ (อีก ${daysRemaining} วัน)`
+      };
+    }
+  }
+
+  return {
+    level: 'normal',
+    className: 'pin-normal',
+    label: 'ปกติ / พร้อมใช้งาน'
+  };
+}
+
+export function updateMapLegendCount(summary) {
+  const elNormal = document.getElementById('legend-count-normal');
+  const elWarning = document.getElementById('legend-count-warning');
+  const elCritical = document.getElementById('legend-count-critical');
+
+  if (elNormal) elNormal.textContent = summary.normal;
+  if (elWarning) elWarning.textContent = summary.warning;
+  if (elCritical) elCritical.textContent = summary.critical;
+}
+
+/**
+ * สร้างวงรัศมี Heatmap บนแผนผังอาคารสำหรับจุดที่มีประวัติเสียบ่อย
+ * @param {HTMLElement} mapContainer - กล่องแสดงรูปแผนผัง
+ * @param {Array} assetsWithCoords - รายการอุปกรณ์ที่มี posX, posY และ repairCount
+ */
+export function renderSafetyHeatmapLayer(mapContainer, assetsWithCoords) {
+  if (!mapContainer) return;
+  mapContainer.querySelectorAll('.heatmap-blob').forEach(el => el.remove());
+
+  (assetsWithCoords || []).forEach(asset => {
+    const repairs = asset.repairCount || 0;
+    if (repairs === 0 || asset.posX == null || asset.posY == null) return;
+
+    const blob = document.createElement('div');
+    blob.className = 'heatmap-blob';
+    blob.style.position = 'absolute';
+    blob.style.left = `${asset.posX}%`;
+    blob.style.top = `${asset.posY}%`;
+    blob.style.transform = 'translate(-50%, -50%)';
+    blob.style.pointerEvents = 'none';
+    blob.style.borderRadius = '50%';
+    blob.style.zIndex = '5';
+
+    const size = Math.min(140, 50 + (repairs * 20));
+    blob.style.width = `${size}px`;
+    blob.style.height = `${size}px`;
+    blob.style.background = repairs >= 3
+      ? 'radial-gradient(circle, rgba(239,68,68,0.55) 0%, rgba(239,68,68,0) 70%)'
+      : 'radial-gradient(circle, rgba(245,158,11,0.45) 0%, rgba(245,158,11,0) 70%)';
+
+    mapContainer.appendChild(blob);
+  });
+}
