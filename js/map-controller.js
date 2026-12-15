@@ -732,7 +732,7 @@ export function renderMapPins() {
  * @returns {Object} { level: 'normal'|'warning'|'critical', className: string, label: string }
  */
 export function evaluatePinStatus(asset) {
-  const brokenStatuses = ['ชำรุด', 'รอซ่อม', 'ไม่พร้อมใช้งาน', 'broken', 'repair'];
+  const brokenStatuses = ['ชำรุด', 'รอซ่อม', 'ไม่พร้อมใช้งาน', 'broken', 'repair', 'repairing', 'issue'];
   if (asset?.status && brokenStatuses.includes(String(asset.status).toLowerCase())) {
     return {
       level: 'critical',

@@ -37,7 +37,8 @@ import {
   getNextAssetId,
   autoSuggestQuickAddId,
   autoSuggestRegisterId,
-  submitQuickAddAsset
+  submitQuickAddAsset,
+  getCurrentMapMode
 } from './js/map-controller.js';
 import {
   initQrController,
@@ -687,7 +688,7 @@ function checkUrlScanParam() {
 initDashboardController({
   getAssetsList: () => assetsList,
   getInspectionLogs: () => inspectionLogs,
-  getCurrentMapMode: () => currentMapMode,
+  getCurrentMapMode: () => getCurrentMapMode(),
   getMap: () => map,
   getMarkers: () => markers
 });

@@ -126,6 +126,9 @@ export function updateDashboardUI() {
   if (rateSub) {
     rateSub.innerText = `ตรวจแล้ว ${checkedThisMonth}/${total} จุด`;
   }
+
+  const analytics = generateExecutiveRiskAnalytics(activeAssets, ctx.getInspectionLogs());
+  renderExecutiveRiskUI(analytics);
 }
 
 export function renderTechRoutingList() {
@@ -280,7 +283,7 @@ export function renderDashboardAssetChips() {
 export function generateExecutiveRiskAnalytics(assets = [], repairTickets = []) {
   const deptStats = {};
   const assetRepairCount = {};
-  const brokenStatuses = ['ชำรุด', 'รอซ่อม', 'ไม่พร้อมใช้งาน', 'broken', 'repair'];
+  const brokenStatuses = ['ชำรุด', 'รอซ่อม', 'ไม่พร้อมใช้งาน', 'broken', 'repair', 'repairing', 'issue'];
 
   repairTickets.forEach(ticket => {
     if (!ticket.assetId) return;

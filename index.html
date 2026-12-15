@@ -248,6 +248,42 @@
         </div>
 
         <!-- รายการอุปกรณ์และลำดับประจำโซน/อาคารนี้ (Quick Asset Index List) -->
+  <!-- Executive Risk Analytics Section -->
+  <section id="exec-risk-analytics" class="exec-analytics-grid" style="margin:20px 0;">
+    <div class="analytics-card">
+      <h4>📊 ความพร้อมใช้งานอุปกรณ์ความปลอดภัยแยกตามหน่วยงาน (เป้าหมาย ≥ 98%)</h4>
+      <table class="kpi-table">
+        <thead>
+          <tr>
+            <th>หน่วยงาน / อาคาร</th>
+            <th style="text-align:center;">ทั้งหมด</th>
+            <th style="text-align:center;">ชำรุด</th>
+            <th style="text-align:center;">ใกล้ครบกำหนด</th>
+            <th style="text-align:right;">ความพร้อมใช้ (%)</th>
+          </tr>
+        </thead>
+        <tbody id="deptKpiTableBody"></tbody>
+      </table>
+    </div>
+    <div class="analytics-card">
+      <h4>🔥 5 อันดับจุดเสี่ยงและอุปกรณ์ที่ชำรุดซ้ำซาก (ENV Risk Watchlist)</h4>
+      <div id="highRiskListContainer"></div>
+    </div>
+  </section>
+  <style>
+    .exec-analytics-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    @media (max-width: 768px) { .exec-analytics-grid { grid-template-columns: 1fr; } }
+    .analytics-card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; color: #f8fafc; }
+    .analytics-card h4 { margin: 0 0 12px; color: #fbbf24; font-size: 15px; }
+    .kpi-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .kpi-table th, .kpi-table td { padding: 8px 6px; border-bottom: 1px solid #334155; }
+    .kpi-badge { padding: 2px 8px; border-radius: 99px; font-weight: bold; font-size: 12px; }
+    .kpi-pass { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    .kpi-warn { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .kpi-fail { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+    .risk-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; background: #0f172a; border-left: 4px solid #ef4444; border-radius: 6px; margin-bottom: 8px; font-size: 13px; }
+  </style>
+
         <div id="dashboard-asset-quicklist-container"
           style="margin-top:16px; border-top:1px dashed #e2e8f0; padding-top:14px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">

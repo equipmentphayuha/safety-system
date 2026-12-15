@@ -2,6 +2,9 @@
 // ระบบผูก Event Delegation ส่วนกลางสำหรับ Phayuha Hospital Safety
 // กำจัด inline onclick ทั้งหมดใน index.html
 
+import { getMessaging, getToken } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js";
+import { app, db, auth, onAuthStateChanged, doc, setDoc, serverTimestamp } from "../firebase-config.js";
+
 export function initGlobalEvents() {
   document.addEventListener('click', (e) => {
     // 1. ตรวจสอบ data-action
@@ -204,7 +207,7 @@ function handleAction(action, param, elem, event) {
 }
 
 // ============================================================================
-// Background Push Notification Registration (FCM)
+// Background Push Notification Registration (FCM v10 Modular)
 // ============================================================================
 const VAPID_PUBLIC_KEY = 'BNJvjNV_zM7XKC36rXp8HUpQqdBeZUpC56s2lOKwjDt6K5g59sXx3-cipcp8_voXy_HykRqKxyo080oODyH_oVw';
 
@@ -212,28 +215,27 @@ const VAPID_PUBLIC_KEY = 'BNJvjNV_zM7XKC36rXp8HUpQqdBeZUpC56s2lOKwjDt6K5g59sXx3-
  * ลงทะเบียนเครื่องมือถือเพื่อรับแจ้งเตือนแบบ Background Push (แม้ปัดปิดแอป)
  */
 export async function registerBackgroundPush(user) {
-  if (!user || !('serviceWorker' in navigator) || !('Notification' in window)) return;
-  if (typeof firebase === 'undefined' || typeof firebase.messaging !== 'function') return;
+  if (!user || !app || !db || !('serviceWorker' in navigator) || !('Notification' in window)) return;
 
   try {
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') return;
 
     const registration = await navigator.serviceWorker.register('./firebase-messaging-sw.js');
-    const messaging = firebase.messaging();
+    const messaging = getMessaging(app);
 
-    const token = await messaging.getToken({
+    const token = await getToken(messaging, {
       vapidKey: VAPID_PUBLIC_KEY,
       serviceWorkerRegistration: registration
     });
 
-    if (token && typeof db !== 'undefined') {
-      await db.collection('admin_push_tokens').doc(token).set({
+    if (token) {
+      await setDoc(doc(db, 'admin_push_tokens', token), {
         uid: user.uid,
         email: user.email || '',
-        token: token,
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
+        token,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
     }
   } catch (error) {
     console.error('ลงทะเบียนรับแจ้งเตือนไม่สำเร็จ:', error);
@@ -241,8 +243,8 @@ export async function registerBackgroundPush(user) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  if (typeof firebase !== 'undefined' && typeof firebase.auth === 'function') {
-    firebase.auth().onAuthStateChanged((user) => {
+  if (auth) {
+    onAuthStateChanged(auth, (user) => {
       if (user) {
         registerBackgroundPush(user);
       }

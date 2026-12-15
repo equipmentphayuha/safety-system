@@ -2,6 +2,7 @@
 // โมดูลจัดการขั้นตอนส่งซ่อมบำรุงและปิดงานซ่อมอุปกรณ์
 
 import { storageService } from './storage-service.js';
+import { db as fbDb, doc as fbDoc, getDoc as fbGetDoc } from '../firebase-config.js';
 
 let _ctx = {
   getAssetsList: () => [],
@@ -284,7 +285,18 @@ export async function openQuickRepairForm(assetId) {
 
   modal.style.display = 'flex';
 
-  const localAsset = _ctx.getAssetsList().find(a => a.assetId?.toLowerCase() === assetId?.toLowerCase() || a.id === assetId);
+  let localAsset = _ctx.getAssetsList().find(a => a.assetId?.toLowerCase() === assetId?.toLowerCase() || a.id === assetId);
+  if (!localAsset && fbDb) {
+    try {
+      const snap = await fbGetDoc(fbDoc(fbDb, 'assets', assetId));
+      if (snap.exists()) {
+        localAsset = { id: snap.id, ...snap.data() };
+      }
+    } catch (err) {
+      console.warn('ไม่สามารถดึงข้อมูลครุภัณฑ์จาก Firestore:', err);
+    }
+  }
+
   if (localAsset) {
     document.getElementById('qrAssetName').textContent = localAsset.name || `อุปกรณ์รหัส ${assetId}`;
     document.getElementById('qrAssetMeta').textContent = `รหัส: ${assetId} | จุดติดตั้ง: ${localAsset.location || '-'}`;
